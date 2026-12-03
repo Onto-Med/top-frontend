@@ -948,7 +948,7 @@ async function loadProfiles() {
 }
 
 async function expandQuery() {
-  if (!queryExpansionApi || !selectedDataSourceId.value) return
+  if (!queryExpansionApi || !selectedDataSourceId.value || !selectedProfileName.value) return
   expanding.value = true
   expansionError.value = undefined
   try {

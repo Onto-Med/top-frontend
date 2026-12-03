@@ -1,11 +1,11 @@
 <template>
-  <q-dialog ref="dialogRef">
+  <q-dialog ref="dialogRef" @before-hide="invalidateRequest">
     <q-card class="content">
       <q-card-section class="row items-center">
         <q-btn-group push spread>
           <q-btn
             icon="keyboard_arrow_left"
-            :disable="docIdx === 0"
+            :disable="docIdx <= 0"
             no-caps
             @click="displayDocument(-1)"
           />
@@ -70,6 +70,8 @@
         </q-banner>
       </q-card-section>
 
+      <q-banner v-if="loadError" class="text-negative">{{ loadError }}</q-banner>
+      <q-linear-progress v-if="loading" indeterminate />
       <q-card-section class="document-section">
         <div class="document-scroll-container q-pa-none">
           <q-scroll-area class="highlighted-text">
@@ -89,7 +91,9 @@
 <script setup lang="ts">
 import { ConceptCluster, DataSource, Document } from '@onto-med/top-api'
 import { useDialogPluginComponent, scroll } from 'quasar'
-import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
+import { documentReferenceKey, requireDocumentReference } from 'src/utils/documentReference'
+import { canHighlightDocument, type VerifiedAnalysis } from 'src/utils/analysisSelection'
 import { DocumentApiKey } from 'src/boot/axios'
 import useNotify from 'src/mixins/useNotify'
 
@@ -114,9 +118,11 @@ interface RagReference {
 
 const props = defineProps<{
   document: Document
-  availableDocuments: Array<string>
+  availableDocuments: Document[]
   documentQueryOffsets?: { [key: string]: string[] } | undefined
   dataSource: DataSource
+  selectedIndex?: string
+  selectedAnalysis?: VerifiedAnalysis
   selectedConcepts: number[]
   conceptColors: ConceptColor[]
   concepts: ConceptCluster[]
@@ -128,27 +134,33 @@ const { dialogRef } = useDialogPluginComponent()
 
 const slide = ref(props.document.name)
 const docIdx = ref(0)
-const documentRef = ref(props.document)
+const documentRef = ref<Document>()
+const loading = ref(false)
+const loadError = ref('')
+let detailRequest = 0
+function invalidateRequest() {
+  ++detailRequest
+}
 const ragSnippetHeight = ref(88)
 const resizeStartY = ref<number>()
 const resizeStartHeight = ref<number>()
 const currentRagReference = computed(() => {
-  const documentId = documentRef.value.id
+  const documentId = documentRef.value?.reference?.documentId
   if (documentId != undefined && props.ragReferences?.[documentId] != undefined) {
     return props.ragReferences[documentId]
   }
   return props.ragReference
 })
 
-onMounted(() => {
-  if (props.document.name != undefined && props.document.id != undefined) {
-    slide.value = props.document.name
-    docIdx.value = props.availableDocuments.findIndex((idx) => props.document.id === idx)
-  }
-  displayDocument(0).catch((e) => renderError(e))
-})
+watch([() => props.document, () => props.availableDocuments, () => props.dataSource,
+  () => props.selectedIndex, () => props.selectedAnalysis], () => {
+  void displayDocument(0)
+}, { immediate: true })
 
-onBeforeUnmount(() => stopResizeRagBanner())
+onBeforeUnmount(() => {
+  invalidateRequest()
+  stopResizeRagBanner()
+})
 
 function formatRange(start?: number | null, end?: number | null): string {
   return start != undefined && end != undefined ? `${start}-${end}` : ''
@@ -175,55 +187,54 @@ function stopResizeRagBanner() {
 }
 
 async function displayDocument(dir: number) {
-  let documentId: string | undefined
-  let newIdx: number = docIdx.value
+  const request = ++detailRequest
+  loading.value = true
+  loadError.value = ''
+  documentRef.value = undefined
+  try {
+    const target = dir === 0 ? props.document : props.availableDocuments[docIdx.value + dir]
+    if (!target) throw new Error('The requested document is unavailable.')
+    const reference = requireDocumentReference(target)
+    const key = documentReferenceKey(reference)
+    docIdx.value = props.availableDocuments.findIndex((document) =>
+      documentReferenceKey(requireDocumentReference(document)) === key)
+    slide.value = target.name
+    const highlight = props.selectedConcepts.length > 0
+    if (highlight && !canHighlightDocument(
+      props.selectedAnalysis, props.dataSource.id, props.selectedIndex, reference,
+    )) throw new Error('Graph highlighting requires a compatible analysis and original document reference.')
+    const highlightConcepts = highlight ? props.selectedConcepts.map((idx) => {
+      const concept = props.concepts[idx]
+      if (!concept?.id) throw new Error('The selected analysis concept is unavailable.')
+      const background = props.conceptColors[idx]?.['background-color']
+      const foreground = props.conceptColors[idx]?.color
+      return background ? `$color::${background}|${foreground}::color$${concept.id}` : concept.id
+    }) : undefined
+    if (!documentApi) throw new Error('Document retrieval is unavailable.')
 
-  if (dir == 0) {
-    documentId = props.document.id
-    if (documentId === undefined) {
-      if (props.availableDocuments.length == 0) return Promise.reject()
-      documentId = props.availableDocuments[0]
-    }
-  } else {
-    newIdx = docIdx.value + dir
-    if (newIdx < 0) newIdx = 0
-    if (newIdx >= props.availableDocuments.length) newIdx = props.availableDocuments.length - 1
-    documentId = props.availableDocuments[newIdx]
-  }
-
-  if (!props.dataSource) return Promise.reject()
-  const conceptIds = new Array<string>()
-  for (const c of props.selectedConcepts) {
-    if (c != undefined)
-      conceptIds.push(
-        '$color::' +
-          props.conceptColors[c]?.['background-color'] +
-          '|' +
-          props.conceptColors[c]?.['color'] +
-          '::color$' +
-          props.concepts[c]?.id,
-      )
-  }
-
-  if (documentId === undefined) return Promise.reject()
-
-  await documentApi
-    ?.getSingleDocumentById(
-      documentId,
-      props.dataSource.id,
-      conceptIds,
-      props.documentQueryOffsets === undefined || documentId == null
-        ? undefined
-        : props.documentQueryOffsets[documentId],
+    const response = await documentApi.getSingleDocumentById(
+      reference.documentId,
+      reference.dataSourceId,
+      reference.index,
+      highlight ? props.selectedAnalysis?.processId : undefined,
+      highlightConcepts,
+      props.documentQueryOffsets?.[reference.documentId],
     )
-    .then((r) => {
-      documentRef.value = r.data
-      slide.value = documentRef.value.name
-      docIdx.value = newIdx
-      const scrollArea = document.getElementById('document-scrolled-area')
-      if (scrollArea) getScrollTarget(scrollArea).scrollTo(0, 0)
-    })
-    .catch((e: Error) => renderError(e))
+    if (request !== detailRequest) return
+    if (documentReferenceKey(requireDocumentReference(response.data)) !== key)
+      throw new Error('The returned document does not match the requested server reference.')
+    documentRef.value = response.data
+    slide.value = response.data.name
+    const scrollArea = document.getElementById('document-scrolled-area')
+    if (scrollArea) getScrollTarget(scrollArea).scrollTo(0, 0)
+  } catch (error) {
+    if (request !== detailRequest) return
+    const failure = error instanceof Error ? error : new Error('Document retrieval failed.')
+    loadError.value = failure.message
+    renderError(failure)
+  } finally {
+    if (request === detailRequest) loading.value = false
+  }
 }
 </script>
 
