@@ -201,6 +201,7 @@ import PipelineConfigForm from 'components/Documents/PipelineConfigForm.vue'
 import { AxiosResponse } from 'axios'
 import PhraseDialog from 'components/Documents/PhraseDialog.vue'
 import { pipelineJsonBody, pipelineMultipartOptions, pipelineProcessName, verifyPipelineChoice } from 'src/utils/pipelineRequest'
+import { comparePhrasesByDocumentCount } from 'src/utils/phraseOrdering'
 
 const props = defineProps({
   dataSource: {
@@ -724,11 +725,7 @@ function loadConceptGraphs() {
           .then((r) => {
             if (!r.data.nodes) return []
             return r.data.nodes
-              .toSorted((a: ConceptGraphNodes, b: ConceptGraphNodes) => {
-                if (a.documents === undefined) return 1
-                if (b.documents === undefined) return -1
-                return b.documents.length - a.documents.length
-              })
+              .toSorted(comparePhrasesByDocumentCount)
               .slice(0, 3)
               .map((n) => n.label)
               .filter((l): l is string => !!l)

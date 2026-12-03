@@ -8,7 +8,7 @@ import ts from 'typescript'
 const source = readFileSync(new URL('../src/components/Documents/DocumentSearchForm.vue', import.meta.url), 'utf8')
   .split('<script setup lang="ts">')[1].split('</script>')[0]
 const ast = ts.createSourceFile('DocumentSearchForm.ts', source, ts.ScriptTarget.Latest, true)
-const names = new Set(['prepareSelectedConcepts', 'chooseDocument', 'reloadDocuments', 'showRegenerateDialog', 'poseQuestionToRag'])
+const names = new Set(['documentRequestArguments', 'filterDocuments', 'prepareSelectedConcepts', 'chooseDocument', 'reloadDocuments', 'showRegenerateDialog', 'poseQuestionToRag'])
 const handlers = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && names.has(node.name?.text))
   .map((node) => node.getText(ast)).join('\n')
 const compiled = ts.transpile(handlers, { target: ts.ScriptTarget.ES2022 })
@@ -30,7 +30,6 @@ function harness() {
     props: { dataSource: { id: 'source' }, selectedIndex: 'index', selectedAnalysis: { processId: 'analysis-1' } },
     documentReferenceKey: (document) => document.id,
     requireDocumentReference: (document) => document,
-    filterDocuments: async () => new Map(),
     DocumentDetailsDialog: {}, ConceptClusterDialog: {}, RAGQuestionDialog: {},
     pipelineManagementAvailable: ref(true), isAdmin: ref(true), pipelineConfigMap: ref({}),
     migrationActionsAvailable: ref(true), checkPipeline: async () => {},
@@ -59,7 +58,7 @@ function harness() {
     documentApi: {
       getDocuments(...args) {
         requests.push(args)
-        return Promise.resolve({ data: { content: [{ id: 'ordinary-document' }] } })
+        return Promise.resolve({ data: { content: [{ id: 'ordinary-document' }], totalPages: 1 } })
       },
     },
   }
@@ -77,6 +76,42 @@ test('deselecting the final exclusive concept stays empty and requests ordinary 
   assert.equal(requests[0][6], undefined, 'no concept IDs')
   assert.equal(c.documents.value.content[0].id, 'ordinary-document')
   assert.equal(c.props.selectedAnalysis.processId, 'analysis-1')
+})
+
+for (const selected of [false, true]) {
+  test(`both document request paths preserve argument positions (concepts selected: ${selected})`, async () => {
+    const { context: c, requests } = harness()
+    c.selectedConcepts.value = selected ? [1, 0] : []
+    c.concepts.value = [{ id: 'concept-1' }, { id: 'concept-2' }]
+    c.props.documentFilter = ['document-1', 'document-2']
+    c.conceptMode.value = 'inclusive'
+    c.mostImportantNodes.value = true
+    c.documentApi.getDocuments = (...args) => {
+      requests.push(args)
+      return Promise.resolve({ data: { content: [], totalPages: 2 } })
+    }
+    await c.filterDocuments()
+    await c.reloadDocuments('name filter', 4)
+    const expected = (name, page) => [
+      'source', 'index', selected ? 'analysis-1' : undefined, name,
+      c.props.documentFilter, undefined, selected ? ['concept-2', 'concept-1'] : undefined,
+      undefined, 'inclusive', true, page,
+    ]
+    // Normalize cross-realm arrays while retaining undefined argument positions.
+    const normalize = (args) => Array.from(args, (value) => Array.isArray(value) ? Array.from(value) : value)
+    assert.deepEqual(requests.map(normalize), [expected(undefined, 1), expected(undefined, 2), expected('name filter', 4)])
+  })
+}
+
+test('document request paths retain ordinary-browsing guards', async () => {
+  for (const invalid of [{ dataSource: undefined }, { selectedIndex: undefined }, { query: 'query' }]) {
+    const { context: c, requests } = harness()
+    Object.assign(c.props, invalid)
+    await assert.rejects(c.filterDocuments(), /Select a source and index/)
+    await c.reloadDocuments()
+    assert.equal(requests.length, 0)
+    assert.equal(c.documentsLoading.value, false)
+  }
 })
 
 test('exclusive selection keeps only the last real concept', () => {

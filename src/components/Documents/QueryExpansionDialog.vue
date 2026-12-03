@@ -670,11 +670,7 @@ const generatedCompositeConceptDrafts = computed(() =>
 )
 const previewSingleConcepts = computed<PreviewSingleConcept[]>(() => {
   if (generatedSingleConceptDrafts.value.length > 0) {
-    return generatedSingleConceptDrafts.value.map((concept) => ({
-      id: concept.id || getTitle(concept),
-      title: getTitle(concept),
-      description: concept.descriptions?.map(({ text }) => text).join(' — ') || '',
-    }))
+    return generatedSingleConceptDrafts.value.map(toPreviewSingleConceptDraft)
   }
   if (expansionResponse.value?.expansions)
     return expansionCandidates.value

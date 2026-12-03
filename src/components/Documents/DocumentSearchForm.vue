@@ -578,6 +578,27 @@ function documentRowKey(document: Document): string {
   }
 }
 
+function documentRequestArguments(
+  source: string,
+  index: string,
+  name: string | undefined,
+  page: number,
+): Parameters<NonNullable<typeof documentApi>['getDocuments']> {
+  return [
+    source,
+    index,
+    selectedConcepts.value.length ? selectedProcessId.value : undefined,
+    name,
+    props.documentFilter,
+    undefined,
+    selectedConcepts.value.length ? selectedConcepts.value.map((idx) => concepts.value[idx]!.id) : undefined,
+    undefined,
+    conceptMode.value,
+    mostImportantNodes.value,
+    page,
+  ]
+}
+
 async function filterDocuments(): Promise<Map<string, Document>> {
   if (!props.dataSource || !props.selectedIndex || props.query || documentApi === undefined)
     throw new Error('Select a source and index for ordinary document browsing.')
@@ -590,19 +611,7 @@ async function filterDocuments(): Promise<Map<string, Document>> {
   while (!breakWhile) {
     if (selection !== selectionVersion) throw new Error('The document selection changed. Please retry.')
     await documentApi
-      .getDocuments(
-        source,
-        index,
-        selectedConcepts.value.length ? selectedProcessId.value : undefined,
-        undefined,
-        props.documentFilter,
-        undefined,
-        selectedConcepts.value.length ? selectedConcepts.value.map((idx) => concepts.value[idx]!.id) : undefined,
-        undefined,
-        conceptMode.value,
-        mostImportantNodes.value,
-        page,
-      )
+      .getDocuments(...documentRequestArguments(source, index, undefined, page))
       .then((r) => {
         r.data.content.forEach((doc) => {
           const reference = requireDocumentReference(doc)
@@ -674,19 +683,7 @@ async function reloadDocuments(name?: string, page = 1) {
   }
   documentsLoading.value = true
   return documentApi
-    .getDocuments(
-      props.dataSource.id,
-      props.selectedIndex,
-      selectedConcepts.value.length ? selectedProcessId.value : undefined,
-      name,
-      props.documentFilter,
-      undefined,
-      selectedConcepts.value.length ? selectedConcepts.value.map((idx) => concepts.value[idx]!.id) : undefined,
-      undefined,
-      conceptMode.value,
-      mostImportantNodes.value,
-      page,
-    )
+    .getDocuments(...documentRequestArguments(props.dataSource.id, props.selectedIndex, name, page))
     .then((r) => {
       if (request !== documentRequest) return
       documents.value = r.data.content != undefined ? r.data : undefined
