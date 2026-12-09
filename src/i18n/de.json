@@ -313,7 +313,11 @@
       "categoryConcept": "Konzept, das für eine ausgewählte semantische Kategorie erzeugt wird.",
       "relationConcept": "CompositeConcept, das für eine ausgewählte semantische Relation erzeugt wird.",
       "noSingleConcepts": "Wählen Sie mindestens eine Kategorie, um erzeugte SingleConcepts anzuzeigen.",
-      "noCompositeConcepts": "Wählen Sie Quell-/Zielkategorien für Relationen, um erzeugte CompositeConcepts anzuzeigen."
+      "noCompositeConcepts": "Wählen Sie Quell-/Zielkategorien für Relationen, um erzeugte CompositeConcepts anzuzeigen.",
+      "savedComposites": "Zu speichernde Abfragen",
+      "noSelectedComposites": "Keine Abfragen ausgewählt.",
+      "selectConstituents": "Einzelne Relationsziele auswählen",
+      "selectionDependencies": "Beim Auswählen einer Abfrage werden auch die benötigten Konzepte ausgewählt. Beim Abwählen eines Konzepts werden die darauf angewiesenen Abfragen abgewählt."
     }
   },
   "organisationPage": {

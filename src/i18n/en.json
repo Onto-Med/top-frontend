@@ -313,7 +313,11 @@
       "categoryConcept": "Concept generated for a selected semantic category.",
       "relationConcept": "Composite concept generated for a selected semantic relation.",
       "noSingleConcepts": "Select at least one category to preview generated SingleConcepts.",
-      "noCompositeConcepts": "Select relation source/target categories to preview generated CompositeConcepts."
+      "noCompositeConcepts": "Select relation source/target categories to preview generated CompositeConcepts.",
+      "savedComposites": "Queries to be saved",
+      "noSelectedComposites": "No queries selected.",
+      "selectConstituents": "Select individual relation targets",
+      "selectionDependencies": "Selecting a query also selects its required concepts. Deselecting a concept removes queries that require it."
     }
   },
   "organisationPage": {
