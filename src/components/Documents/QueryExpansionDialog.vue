@@ -1114,7 +1114,7 @@ function groupCompositeDraftsForSave(drafts: CompositeConcept[]): CompositeConce
         ? targetExpressions[0] || { entityId: parts.targetId }
         : { functionId: 'OR', arguments: targetExpressions }
     const expression = combineSourceAndTargetExpression(parts.functionId, parts.sourceId, targetExpression)
-    const targetTitle = targets.map((target) => target.targetTitle).join(' OR ')
+    const targetTitle = getCommonTargetCategoryTitle(targets) || targets.map((target) => target.targetTitle).join(' OR ')
     const title = `${parts.sourceTitle} --${parts.relationLabel}--> ${targetTitle}`
     const groupedDraft: CompositeConcept = {
       ...first,
@@ -1126,6 +1126,40 @@ function groupCompositeDraftsForSave(drafts: CompositeConcept[]): CompositeConce
     }
     return [groupedDraft]
   })
+}
+
+function getCommonTargetCategoryTitle(targets: CompositeGroupingParts[]): string | undefined {
+  const draftsById = new Map(generatedSingleConceptDrafts.value.map((draft) => [draft.id, draft]))
+  let commonCategory: SingleConcept | undefined
+  for (const target of targets) {
+    const targetDraft = draftsById.get(target.targetId)
+    const categories = (targetDraft?.superConcepts || [])
+      .map((parent) => draftsById.get(parent.id))
+      .filter((parent): parent is SingleConcept =>
+        !!parent?.id && !!parent.superConcepts?.some((ancestor) => ancestor.id === props.concept.id),
+      )
+    // Only shorten unambiguous groups sharing the same generated preview category.
+    if (categories.length !== 1) return undefined
+    const category = categories[0]
+    if (!category || (commonCategory && commonCategory.id !== category.id)) return undefined
+    commonCategory = category
+  }
+  if (!commonCategory?.id || !commonCategory.titles?.some(({ text }) => text.trim())) return undefined
+  // Compare all generated children, not just selected singles: deselection must not
+  // make a partial query appear to cover the original category.
+  const categoryId = commonCategory.id
+  const children = generatedSingleConceptDrafts.value.filter((draft) =>
+    draft.superConcepts?.some((parent) => parent.id === categoryId),
+  )
+  const targetIds = new Set(targets.map((target) => target.targetId))
+  if (children.some((child) => !child.id || !targetIds.has(child.id))) return undefined
+  const childIds = new Set(children.map((child) => child.id))
+  if (childIds.size !== targetIds.size || [...targetIds].some((id) => !childIds.has(id))) return undefined
+  // A category label could imply descendant vocabulary absent from the query.
+  if (generatedSingleConceptDrafts.value.some((draft) =>
+    draft.superConcepts?.some((parent) => childIds.has(parent.id)),
+  )) return undefined
+  return getTitle(commonCategory).trim() || undefined
 }
 
 interface CompositeGroupingParts {
