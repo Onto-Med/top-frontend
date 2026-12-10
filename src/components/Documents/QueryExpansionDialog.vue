@@ -413,7 +413,16 @@
                   </div>
                   <q-list v-if="generatedCompositeConceptDrafts.length > 0" dense separator class="preview-scroll-box">
                     <q-item-label header>{{ t('queryExpansion.preview.savedComposites') }}</q-item-label>
-                    <q-item v-for="composite in preparedCompositeDrafts" :key="composite.id" dense>
+                    <q-item v-if="expandedQueriesParent" dense>
+                      <q-item-section side top>
+                        <q-icon name="folder" color="secondary" />
+                      </q-item-section>
+                      <q-item-section>
+                        <q-item-label>{{ getTitle(expandedQueriesParent) }}</q-item-label>
+                        <q-item-label caption>{{ conceptTitle }} → {{ getTitle(expandedQueriesParent) }}</q-item-label>
+                      </q-item-section>
+                    </q-item>
+                    <q-item v-for="composite in preparedCompositeDrafts" :key="composite.id" dense class="q-ml-lg">
                       <q-item-section side top>
                         <q-icon name="account_tree" color="accent" />
                       </q-item-section>
@@ -426,72 +435,13 @@
                       <q-item-section>{{ t('queryExpansion.preview.noSelectedComposites') }}</q-item-section>
                     </q-item>
                   </q-list>
-                  <q-expansion-item
+                  <q-btn
+                    outline
+                    color="primary"
                     :label="t('queryExpansion.preview.selectConstituents')"
-                    :default-opened="generatedCompositeConceptDrafts.length === 0"
-                    dense
                     class="q-mt-sm"
-                  >
-                    <div class="text-caption text-grey-7 q-pa-sm">
-                      {{ t('queryExpansion.preview.selectionDependencies') }}
-                    </div>
-                    <q-list dense separator class="preview-scroll-box">
-                      <q-expansion-item
-                        v-for="group in previewCompositeConceptGroups"
-                        :key="group.id"
-                        :label="group.title"
-                        icon="account_tree"
-                        dense
-                        default-opened
-                      >
-                        <q-item v-for="composite in group.concepts" :key="composite.id" dense>
-                          <q-item-section side top>
-                            <q-checkbox
-                              :model-value="isDraftSelected(composite.id)"
-                              dense
-                              @update:model-value="toggleDraftSelection(composite.id, $event)"
-                            />
-                          </q-item-section>
-                          <q-item-section side top>
-                            <q-icon name="account_tree" color="accent" />
-                          </q-item-section>
-                          <q-item-section>
-                            <q-item-label>{{ composite.title }}</q-item-label>
-                            <q-item-label v-if="composite.description && composite.description !== composite.title" caption>{{ composite.description }}</q-item-label>
-                            <div class="q-mt-xs">
-                              <q-chip
-                                v-for="source in composite.sourceCategoryIds"
-                                :key="`${composite.id}-source-${source}`"
-                                dense
-                                size="sm"
-                                color="secondary"
-                                text-color="white"
-                              >
-                                {{ t('queryExpansion.source') }}: {{ categoryLabel(source) }}
-                              </q-chip>
-                              <q-chip
-                                v-for="target in composite.targetCategoryIds"
-                                :key="`${composite.id}-target-${target}`"
-                                dense
-                                size="sm"
-                                color="accent"
-                                text-color="white"
-                              >
-                                {{ t('queryExpansion.target') }}: {{ categoryLabel(target) }}
-                              </q-chip>
-                            </div>
-                          </q-item-section>
-                        </q-item>
-                      </q-expansion-item>
-                      <q-item v-if="previewCompositeConceptGroups.length === 0">
-                        <q-item-section>
-                          <q-item-label caption>
-                            {{ t('queryExpansion.preview.noCompositeConcepts') }}
-                          </q-item-label>
-                        </q-item-section>
-                      </q-item>
-                    </q-list>
-                  </q-expansion-item>
+                    @click="showRelationTargets = true"
+                  />
                 </q-card-section>
               </q-card>
             </div>
@@ -530,6 +480,80 @@
         </template>
       </q-stepper>
       <q-inner-loading :showing="expanding || saving" :label="expanding ? t('queryExpansion.expanding') : t('pleaseWait')" />
+
+      <q-dialog v-model="showRelationTargets">
+        <q-card class="relation-target-dialog column no-wrap">
+          <q-card-section class="col-auto">
+            <div class="text-h6">{{ t('queryExpansion.preview.selectConstituents') }}</div>
+          </q-card-section>
+          <q-separator />
+          <q-card-section class="relation-target-dialog-body col scroll">
+            <div class="text-caption text-grey-7 q-mb-sm">
+              {{ t('queryExpansion.preview.selectionDependencies') }}
+            </div>
+            <q-list dense separator>
+              <q-expansion-item
+                v-for="group in previewCompositeConceptGroups"
+                :key="group.id"
+                :label="group.title"
+                icon="account_tree"
+                dense
+                default-opened
+              >
+                <q-item v-for="composite in group.concepts" :key="composite.id" dense>
+                  <q-item-section side top>
+                    <q-checkbox
+                      :model-value="isDraftSelected(composite.id)"
+                      dense
+                      @update:model-value="toggleDraftSelection(composite.id, $event)"
+                    />
+                  </q-item-section>
+                  <q-item-section side top>
+                    <q-icon name="account_tree" color="accent" />
+                  </q-item-section>
+                  <q-item-section>
+                    <q-item-label>{{ composite.title }}</q-item-label>
+                    <q-item-label v-if="composite.description && composite.description !== composite.title" caption>{{ composite.description }}</q-item-label>
+                    <div class="q-mt-xs">
+                      <q-chip
+                        v-for="source in composite.sourceCategoryIds"
+                        :key="`${composite.id}-source-${source}`"
+                        dense
+                        size="sm"
+                        color="secondary"
+                        text-color="white"
+                      >
+                        {{ t('queryExpansion.source') }}: {{ categoryLabel(source) }}
+                      </q-chip>
+                      <q-chip
+                        v-for="target in composite.targetCategoryIds"
+                        :key="`${composite.id}-target-${target}`"
+                        dense
+                        size="sm"
+                        color="accent"
+                        text-color="white"
+                      >
+                        {{ t('queryExpansion.target') }}: {{ categoryLabel(target) }}
+                      </q-chip>
+                    </div>
+                  </q-item-section>
+                </q-item>
+              </q-expansion-item>
+              <q-item v-if="previewCompositeConceptGroups.length === 0">
+                <q-item-section>
+                  <q-item-label caption>
+                    {{ t('queryExpansion.preview.noCompositeConcepts') }}
+                  </q-item-label>
+                </q-item-section>
+              </q-item>
+            </q-list>
+          </q-card-section>
+          <q-separator />
+          <q-card-actions align="right" class="col-auto">
+            <q-btn v-close-popup flat color="primary" :label="t('close')" />
+          </q-card-actions>
+        </q-card>
+      </q-dialog>
     </q-card>
   </q-dialog>
 </template>
@@ -553,6 +577,7 @@ import {
   type SingleConcept,
 } from '@onto-med/top-api'
 import { useI18n } from 'vue-i18n'
+import { v4 as uuidv4 } from 'uuid'
 import useEntityFormatter from 'src/mixins/useEntityFormatter'
 import { QueryApiKey, QueryExpansionApiKey } from 'src/boot/axios'
 import { useEntityStore } from 'stores/entity-store'
@@ -632,6 +657,7 @@ const queryApi = inject(QueryApiKey)
 const queryExpansionApi = inject(QueryExpansionApiKey)
 const stepper = ref<QStepper>()
 const step = ref(1)
+const showRelationTargets = ref(false)
 const profiles = ref<QueryExpansionProfile[]>([])
 const selectedProfile = ref<QueryExpansionProfile>()
 const selectedProfileName = ref<string>()
@@ -646,6 +672,7 @@ const expansionError = ref<string>()
 const dataSourceCapabilities = ref<QueryExpansionDataSourceCapability[]>([])
 const selectedDataSourceId = ref<string>()
 const expansionResponse = ref<QueryExpansionResponseWithDrafts>()
+const expandedQueriesParentId = ref<string>()
 const selectedDraftIds = ref<string[]>([])
 const selectedCategoryIds = ref<string[]>([])
 const relationMappings = ref<RelationMapping[]>([])
@@ -791,11 +818,28 @@ const previewCompositeConceptGroups = computed<PreviewGroup<PreviewCompositeConc
   }))
 })
 // Prepare once per selection change; preview and save consume these same drafts.
-const preparedCompositeDrafts = computed(() => {
+const selectedCompositeDrafts = computed(() => {
   const selectedIds = new Set(selectedDraftIds.value)
   return groupCompositeDraftsForSave(generatedCompositeConceptDrafts.value.filter(
     (draft) => draft.id && selectedIds.has(draft.id),
   ))
+})
+const expandedQueriesParent = computed<SingleConcept | undefined>(() => {
+  if (selectedCompositeDrafts.value.length === 0 || !expandedQueriesParentId.value) return undefined
+  return {
+    id: expandedQueriesParentId.value,
+    entityType: EntityType.SingleConcept,
+    titles: [{ lang: locale.value, text: t('queryExpansion.expandedQueries') }],
+    superConcepts: [{ id: props.concept.id, entityType: props.concept.entityType, titles: props.concept.titles }],
+  }
+})
+const preparedCompositeDrafts = computed<CompositeConcept[]>(() => {
+  const parent = expandedQueriesParent.value
+  if (!parent) return []
+  return selectedCompositeDrafts.value.map((draft) => ({
+    ...draft,
+    superConcepts: [{ id: parent.id, entityType: parent.entityType, titles: parent.titles }],
+  }))
 })
 const preparedEntityDrafts = computed<Entity[]>(() => {
   const selectedIds = new Set(selectedDraftIds.value)
@@ -803,6 +847,7 @@ const preparedEntityDrafts = computed<Entity[]>(() => {
   return [
     ...(sourceConceptWithSynonyms ? [sourceConceptWithSynonyms] : []),
     ...getSelectedSingleConceptDrafts(selectedIds),
+    ...(expandedQueriesParent.value ? [expandedQueriesParent.value] : []),
     ...preparedCompositeDrafts.value,
   ]
 })
@@ -1003,6 +1048,8 @@ async function expandQuery() {
     }
     const response = await queryExpansionApi.expandQueryForDataSource(selectedDataSourceId.value, request)
     expansionResponse.value = response.data
+    // Allocate once per response, never during reactive preview preparation.
+    expandedQueriesParentId.value = (uuidv4 as () => string)()
     selectAllGeneratedDrafts()
   } catch (e) {
     expansionError.value = getRequestErrorMessage(e, t('queryExpansion.expandError'))
@@ -1558,6 +1605,7 @@ function confirmDiscardGeneratedPreview(): Promise<boolean> {
 
 function clearGeneratedPreview() {
   expansionResponse.value = undefined
+  expandedQueriesParentId.value = undefined
   selectedDraftIds.value = []
   expansionError.value = undefined
 }
@@ -1613,6 +1661,17 @@ function confirmUnsupportedRelationMappings(): Promise<boolean> {
   max-height: 92vh;
   display: flex;
   flex-direction: column;
+}
+
+.relation-target-dialog {
+  width: 900px;
+  max-width: 95vw;
+  height: min(48rem, 85vh);
+  overflow: hidden;
+}
+
+.relation-target-dialog-body {
+  min-height: 0;
 }
 
 .query-expansion-stepper {

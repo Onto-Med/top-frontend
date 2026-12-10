@@ -263,6 +263,7 @@
     "title": "Entitätseditor"
   },
   "queryExpansion": {
+    "expandedQueries": "Erweiterte Abfragen",
     "contextMenu": "Query Expansion...",
     "sourceConcept": "Ausgangskonzept",
     "profile": "Profil",
