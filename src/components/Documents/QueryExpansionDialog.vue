@@ -390,7 +390,17 @@
                           <q-icon name="label" color="secondary" />
                         </q-item-section>
                         <q-item-section>
-                          <q-item-label>{{ concept.title }}</q-item-label>
+                          <q-select
+                            v-if="getTitleOptions(concept.id).length > 1"
+                            :model-value="concept.title.trim()"
+                            :options="getTitleOptions(concept.id)"
+                            :label="t('queryExpansion.preview.termTitle')"
+                            :hint="t('queryExpansion.preview.termTitleHint')"
+                            dense
+                            outlined
+                            @update:model-value="chooseTermTitle(concept.id, $event)"
+                          />
+                          <q-item-label v-else>{{ concept.title }}</q-item-label>
                           <q-item-label v-if="concept.description" caption>{{ concept.description }}</q-item-label>
                         </q-item-section>
                       </q-item>
@@ -676,6 +686,7 @@ const selectedDataSourceId = ref<string>()
 const expansionResponse = ref<QueryExpansionResponseWithDrafts>()
 const expandedQueriesParentId = ref<string>()
 const selectedDraftIds = ref<string[]>([])
+const termTitleChoices = ref<Record<string, Record<string, string>>>({})
 const selectedCategoryIds = ref<string[]>([])
 const relationMappings = ref<RelationMapping[]>([])
 const activeMappingId = ref('')
@@ -714,7 +725,7 @@ const generatedSynonymConceptDraftIds = computed(() =>
 const generatedSingleConceptDrafts = computed(() =>
   rawGeneratedSingleConceptDrafts.value.filter(
     (draft) => !draft.id || !generatedSynonymConceptDraftIds.value.has(draft.id),
-  ),
+  ).map(applyTermTitleChoices),
 )
 const generatedCompositeConceptDrafts = computed(() =>
   (expansionResponse.value?.generatedEntityDrafts?.compositeConcepts || []).filter(
@@ -783,7 +794,7 @@ const previewCompositeConcepts = computed<PreviewCompositeConcept[]>(() => {
   if (generatedCompositeConceptDrafts.value.length > 0) {
     return generatedCompositeConceptDrafts.value.map((concept) => ({
       id: concept.id || getTitle(concept),
-      title: getTitle(concept),
+      title: getTitle(withChosenCompositeTitle(concept)),
       description: concept.descriptions?.map(({ text }) => text).join(' — ') || '',
       sourceCategoryIds: [],
       targetCategoryIds: [],
@@ -810,7 +821,9 @@ const invalidRelationMappingCategoryCount = computed(() => getInvalidRelationMap
 const previewCompositeConceptGroups = computed<PreviewGroup<PreviewCompositeConcept>[]>(() => {
   const groups = new Map<string, PreviewCompositeConcept[]>()
   previewCompositeConcepts.value.forEach((concept) => {
-    const relation = extractRelationLabel(concept.title)
+    // Relation metadata is read only from the original backend title, never a chosen term.
+    const raw = generatedCompositeConceptDrafts.value.find(({ id }) => id === concept.id)
+    const relation = extractRelationLabel(raw ? getTitle(raw) : concept.title)
     groups.set(relation, [...(groups.get(relation) || []), concept])
   })
   return Array.from(groups.entries()).map(([relation, concepts]) => ({
@@ -898,6 +911,96 @@ function getGeneratedSynonymConceptDraftIds(drafts: SingleConcept[]): Set<string
       if (draft.id) synonymDraftIds.add(draft.id)
     })
   return synonymDraftIds
+}
+
+// Only generated leaves directly below generated categories may offer title choices.
+function getTermTitleVocabulary(id: string) {
+  const draft = rawGeneratedSingleConceptDrafts.value.find((draft) => draft.id === id)
+  if (!draft || id === props.concept.id || generatedSynonymConceptDraftIds.value.has(id)) return undefined
+  const categories = rawGeneratedSingleConceptDrafts.value.filter((candidate) =>
+    candidate.superConcepts?.some((parent) => parent.id === props.concept.id),
+  )
+  if (categories.some((category) => category.id === id) ||
+    !draft.superConcepts?.some((parent) => categories.some((category) => category.id === parent.id))) return undefined
+  const title = draft.titles?.find(({ lang }) => lang === locale.value.split('-')[0]) || draft.titles?.[0]
+  if (!title) return undefined
+  const seen = new Set<string>()
+  const terms = [...(draft.titles || []), ...(draft.synonyms || [])]
+    .filter(({ lang }) => lang === title.lang)
+    .map(({ text }) => text.trim())
+    .filter((text) => {
+      const key = text.toLocaleLowerCase()
+      if (!text || seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+  return { lang: title.lang, terms }
+}
+
+function getTitleOptions(id: string): string[] {
+  return getTermTitleVocabulary(id)?.terms || []
+}
+
+function chooseTermTitle(id: string, text: string) {
+  const vocabulary = getTermTitleVocabulary(id)
+  if (!vocabulary || vocabulary.terms.length < 2 || !vocabulary.terms.includes(text)) return
+  termTitleChoices.value = {
+    ...termTitleChoices.value,
+    [id]: { ...termTitleChoices.value[id], [vocabulary.lang]: text },
+  }
+}
+
+function applyTermTitleChoices(draft: SingleConcept): SingleConcept {
+  const choices = draft.id ? termTitleChoices.value[draft.id] : undefined
+  if (!choices) return draft
+  let titles = draft.titles || []
+  let synonyms = draft.synonyms || []
+  Object.entries(choices).forEach(([lang, text]) => {
+    const seen = new Set([text.toLocaleLowerCase()])
+    const remaining = [...titles, ...synonyms]
+      .filter((term) => term.lang === lang)
+      .map((term) => ({ ...term, text: term.text.trim() }))
+      .filter((term) => {
+        const key = term.text.toLocaleLowerCase()
+        if (!term.text || seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
+    let replaced = false
+    titles = titles.flatMap((term) => {
+      if (term.lang !== lang) return [term]
+      if (replaced) return []
+      replaced = true
+      return [{ lang, text }]
+    })
+    synonyms = [...synonyms.filter((term) => term.lang !== lang), ...remaining]
+  })
+  return { ...draft, titles, synonyms }
+}
+
+function getChosenEndpointTitle(id: string, fallback: string, lang?: string): string {
+  if (lang !== undefined) return termTitleChoices.value[id]?.[lang] || fallback
+  if (!termTitleChoices.value[id]) return fallback
+  const draft = generatedSingleConceptDrafts.value.find((draft) => draft.id === id)
+  return draft ? getTitle(draft) : fallback
+}
+
+function withChosenCompositeTitle(draft: CompositeConcept): CompositeConcept {
+  const parts = getCompositeGroupingParts(draft)
+  if (!parts || (!termTitleChoices.value[parts.sourceId] && !termTitleChoices.value[parts.targetId])) return draft
+  return {
+    ...draft,
+    titles: draft.titles?.map((title) => {
+      if (!termTitleChoices.value[parts.sourceId]?.[title.lang] &&
+        !termTitleChoices.value[parts.targetId]?.[title.lang]) return title
+      // Read each original translation; chosen display text is never relation metadata.
+      const original = parseRelationTitle(title.text)
+      if (!original) return title
+      const source = getChosenEndpointTitle(parts.sourceId, original.source, title.lang)
+      const target = getChosenEndpointTitle(parts.targetId, original.target, title.lang)
+      return { ...title, text: `${source} --${original.relation}--> ${target}` }
+    }),
+  }
 }
 
 function toPreviewSingleConceptDraft(concept: SingleConcept): PreviewSingleConcept {
@@ -1049,6 +1152,7 @@ async function expandQuery() {
       })),
     }
     const response = await queryExpansionApi.expandQueryForDataSource(selectedDataSourceId.value, request)
+    termTitleChoices.value = {}
     expansionResponse.value = response.data
     // Allocate once per response, never during reactive preview preparation.
     expandedQueriesParentId.value = (uuidv4 as () => string)()
@@ -1205,7 +1309,7 @@ function groupCompositeDraftsForSave(drafts: CompositeConcept[]): CompositeConce
   return Array.from(grouped.values()).flatMap((group) => {
     const first = group[0]
     if (!first) return []
-    if (group.length === 1) return [first]
+    if (group.length === 1) return [withChosenCompositeTitle(first)]
     const parts = getCompositeGroupingParts(first)
     if (!parts) return [first]
     const targets = group
@@ -1352,9 +1456,9 @@ function getCompositeGroupingParts(draft: CompositeConcept): CompositeGroupingPa
     functionId,
     sourceId,
     targetId,
-    sourceTitle: titleParts?.source || sourceId,
+    sourceTitle: getChosenEndpointTitle(sourceId, titleParts?.source || sourceId),
     relationLabel: titleParts?.relation || functionId,
-    targetTitle: titleParts?.target || targetId,
+    targetTitle: getChosenEndpointTitle(targetId, titleParts?.target || targetId),
   }
 }
 
@@ -1672,6 +1776,7 @@ function confirmDiscardGeneratedPreview(): Promise<boolean> {
 }
 
 function clearGeneratedPreview() {
+  termTitleChoices.value = {}
   expansionResponse.value = undefined
   expandedQueriesParentId.value = undefined
   selectedDraftIds.value = []

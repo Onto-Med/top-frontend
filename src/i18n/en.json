@@ -313,6 +313,8 @@
       "sourceConcept": "Existing source concept",
       "categoryConcept": "Concept generated for a selected semantic category.",
       "relationConcept": "Composite concept generated for a selected semantic relation.",
+      "termTitle": "Title",
+      "termTitleHint": "Other terms are kept as synonyms.",
       "noSingleConcepts": "Select at least one category to preview generated SingleConcepts.",
       "noCompositeConcepts": "Select relation source/target categories to preview generated CompositeConcepts.",
       "savedComposites": "Queries to be saved",

@@ -313,6 +313,8 @@
       "sourceConcept": "Bestehendes Ausgangskonzept",
       "categoryConcept": "Konzept, das für eine ausgewählte semantische Kategorie erzeugt wird.",
       "relationConcept": "CompositeConcept, das für eine ausgewählte semantische Relation erzeugt wird.",
+      "termTitle": "Titel",
+      "termTitleHint": "Weitere Begriffe bleiben als Synonyme erhalten.",
       "noSingleConcepts": "Wählen Sie mindestens eine Kategorie, um erzeugte SingleConcepts anzuzeigen.",
       "noCompositeConcepts": "Wählen Sie Quell-/Zielkategorien für Relationen, um erzeugte CompositeConcepts anzuzeigen.",
       "savedComposites": "Zu speichernde Abfragen",
