@@ -563,6 +563,7 @@ import { computed, inject, onMounted, ref, watch } from 'vue'
 import { QStepper, useDialogPluginComponent, useQuasar } from 'quasar'
 import {
   EntityType,
+  DataType,
   QueryType,
   type CompositeConcept,
   type DataSource,
@@ -572,6 +573,7 @@ import {
   type QueryExpansionProfile,
   type QueryExpansionRelation,
   type Expression,
+  type NumberValue,
   type QueryExpansionRequest,
   type QueryExpansionResponse,
   type SingleConcept,
@@ -1156,6 +1158,8 @@ function formatPreviewExpression(expression: Expression): string {
   if (expression.functionId) {
     return `${expression.functionId}(${(expression.arguments || []).map(formatPreviewExpression).join(', ')})`
   }
+  const value = expression.values?.length === 1 ? expression.values[0] : undefined
+  if (value?.dataType === DataType.Number && 'value' in value && typeof value.value === 'number') return String(value.value)
   return JSON.stringify(expression)
 }
 
@@ -1207,13 +1211,58 @@ function groupCompositeDraftsForSave(drafts: CompositeConcept[]): CompositeConce
     const targets = group
       .map(getCompositeGroupingParts)
       .filter((part): part is CompositeGroupingParts => part !== undefined)
-    const targetExpressions: Expression[] = targets.map((target) => ({ entityId: target.targetId }))
-    const targetExpression: Expression =
-      targetExpressions.length === 1
-        ? targetExpressions[0] || { entityId: parts.targetId }
-        : { functionId: 'OR', arguments: targetExpressions }
+    const draftsById = new Map(rawGeneratedSingleConceptDrafts.value.map((draft) => [draft.id, draft]))
+    const subsets = new Map<string, CompositeGroupingParts[]>()
+    targets.forEach((target) => {
+      const category = getTargetCategory(target, draftsById)
+      if (category?.id) subsets.set(category.id, [...(subsets.get(category.id) || []), target])
+    })
+    const categories = new Map<string, SingleConcept>()
+    subsets.forEach((subset, id) => {
+      const category = getCommonTargetCategory(subset)
+      if (category) categories.set(id, category)
+    })
+    // Use only already-loaded capability metadata; older/unknown servers keep explicit operands.
+    const supportsChildrenOnly = entityStore.functions?.some(
+      (fun) => fun.id === 'SubTree' && (fun.maxArgumentNumber ?? 0) >= 3,
+    )
+    // Substitute each eligible subset once, at its first original operand.
+    const targetExpressions: Expression[] = []
+    const targetTitles: string[] = []
+    const emittedExpressions = new Set<string>()
+    const emittedTitles = new Set<string>()
+    targets.forEach((target) => {
+      const categoryId = getTargetCategory(target, draftsById)?.id
+      const category = categoryId ? categories.get(categoryId) : undefined
+      if (category?.id && supportsChildrenOnly) {
+        if (!emittedExpressions.has(category.id)) {
+          emittedExpressions.add(category.id)
+          targetExpressions.push({
+            functionId: 'SubTree',
+            arguments: [
+              { entityId: category.id },
+              { values: [{ dataType: DataType.Number, value: 1 } as NumberValue] },
+              { values: [{ dataType: DataType.Number, value: 1 } as NumberValue] },
+            ],
+          })
+        }
+      } else {
+        targetExpressions.push({ entityId: target.targetId })
+      }
+      if (category?.id) {
+        if (!emittedTitles.has(category.id)) {
+          emittedTitles.add(category.id)
+          targetTitles.push(getTitle(category).trim())
+        }
+      } else {
+        targetTitles.push(target.targetTitle)
+      }
+    })
+    const targetExpression: Expression = targetExpressions.length === 1
+      ? targetExpressions[0] || { entityId: parts.targetId }
+      : { functionId: 'OR', arguments: targetExpressions }
     const expression = combineSourceAndTargetExpression(parts.functionId, parts.sourceId, targetExpression)
-    const targetTitle = getCommonTargetCategoryTitle(targets) || targets.map((target) => target.targetTitle).join(' OR ')
+    const targetTitle = targetTitles.join(' OR ')
     const title = `${parts.sourceTitle} --${parts.relationLabel}--> ${targetTitle}`
     const groupedDraft: CompositeConcept = {
       ...first,
@@ -1227,19 +1276,27 @@ function groupCompositeDraftsForSave(drafts: CompositeConcept[]): CompositeConce
   })
 }
 
-function getCommonTargetCategoryTitle(targets: CompositeGroupingParts[]): string | undefined {
-  const draftsById = new Map(generatedSingleConceptDrafts.value.map((draft) => [draft.id, draft]))
+function getTargetCategory(
+  target: CompositeGroupingParts,
+  draftsById: Map<string | undefined, SingleConcept>,
+): SingleConcept | undefined {
+  const categories = (draftsById.get(target.targetId)?.superConcepts || [])
+    .map((parent) => draftsById.get(parent.id))
+    .filter((parent): parent is SingleConcept =>
+      !!parent?.id && !!parent.superConcepts?.some((ancestor) => ancestor.id === props.concept.id),
+    )
+  return categories.length === 1 ? categories[0] : undefined
+}
+
+function getCommonTargetCategory(targets: CompositeGroupingParts[]): SingleConcept | undefined {
+  // Include hidden/generated synonym drafts too: none may silently enter the searched subtree.
+  const singles = rawGeneratedSingleConceptDrafts.value
+  const draftsById = new Map(singles.map((draft) => [draft.id, draft]))
+  if (draftsById.size !== singles.length) return undefined
   let commonCategory: SingleConcept | undefined
   for (const target of targets) {
-    const targetDraft = draftsById.get(target.targetId)
-    const categories = (targetDraft?.superConcepts || [])
-      .map((parent) => draftsById.get(parent.id))
-      .filter((parent): parent is SingleConcept =>
-        !!parent?.id && !!parent.superConcepts?.some((ancestor) => ancestor.id === props.concept.id),
-      )
-    // Only shorten unambiguous groups sharing the same generated preview category.
-    if (categories.length !== 1) return undefined
-    const category = categories[0]
+    // Only shorten unambiguous subsets sharing the same generated preview category.
+    const category = getTargetCategory(target, draftsById)
     if (!category || (commonCategory && commonCategory.id !== category.id)) return undefined
     commonCategory = category
   }
@@ -1247,7 +1304,7 @@ function getCommonTargetCategoryTitle(targets: CompositeGroupingParts[]): string
   // Compare all generated children, not just selected singles: deselection must not
   // make a partial query appear to cover the original category.
   const categoryId = commonCategory.id
-  const children = generatedSingleConceptDrafts.value.filter((draft) =>
+  const children = singles.filter((draft) =>
     draft.superConcepts?.some((parent) => parent.id === categoryId),
   )
   const targetIds = new Set(targets.map((target) => target.targetId))
@@ -1255,10 +1312,21 @@ function getCommonTargetCategoryTitle(targets: CompositeGroupingParts[]): string
   const childIds = new Set(children.map((child) => child.id))
   if (childIds.size !== targetIds.size || [...targetIds].some((id) => !childIds.has(id))) return undefined
   // A category label could imply descendant vocabulary absent from the query.
-  if (generatedSingleConceptDrafts.value.some((draft) =>
+  if (singles.some((draft) =>
     draft.superConcepts?.some((parent) => childIds.has(parent.id)),
   )) return undefined
-  return getTitle(commonCategory).trim() || undefined
+  if (expansionResponse.value?.generatedEntityDrafts?.compositeConcepts?.some((draft) =>
+    draft.superConcepts?.some((parent) => parent.id === categoryId || childIds.has(parent.id)),
+  )) return undefined
+  // Selection/dependencies still come from raw relation operands, never from the
+  // compressed expression (which references the category rather than its leaves).
+  const savedSingles = getSelectedSingleConceptDrafts(new Set(selectedDraftIds.value))
+  if (!savedSingles.some((draft) => draft.id === categoryId)) return undefined
+  const savedChildIds = new Set(savedSingles
+    .filter((draft) => draft.superConcepts?.some((parent) => parent.id === categoryId))
+    .map((draft) => draft.id))
+  if (savedChildIds.size !== targetIds.size || [...targetIds].some((id) => !savedChildIds.has(id))) return undefined
+  return commonCategory
 }
 
 interface CompositeGroupingParts {
