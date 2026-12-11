@@ -228,7 +228,8 @@ import {
   canRemoveArgument,
   removeArgument,
 } from './conceptArgumentRules'
-import { getConceptFunctionHelp, getConceptFunctionDoc } from './conceptFunctionHelp'
+import { getConceptFunctionHelp } from './conceptFunctionHelp'
+import ConceptFunctionHelpDialog from './ConceptFunctionHelpDialog.vue'
 
 const props = defineProps({
   modelValue: {
@@ -432,8 +433,8 @@ function clear(): void {
 function showFunctionDoc(selectedFunction: ExpressionFunction | undefined = fun.value) {
   if (isConceptRepository.value) {
     $q.dialog({
-      title: selectedFunction?.title || selectedFunction?.id || t('documentation'),
-      message: getConceptFunctionDoc(locale.value, selectedFunction),
+      component: ConceptFunctionHelpDialog,
+      componentProps: { selectedFunction },
     })
   } else if (functionDocUrl.value) window.open(functionDocUrl.value, '_blank')
 }

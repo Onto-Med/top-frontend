@@ -55,12 +55,58 @@ export function getConceptFunctionHelp(locale: string) {
   return locale.toLowerCase().startsWith('de') ? de : en
 }
 
+// Escape every text fragment before adding the formatter's own HTML markup.
+export function escapeConceptDocText(value: unknown): string {
+  return String(value).replace(/[&<>"']/g, (character) => {
+    const entities: Record<string, string> = {
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    }
+    return entities[character]!
+  })
+}
+
+function formatDocText(text: string): string {
+  // Only recognize notation already present in these local strings, not HTML/Markdown.
+  const code =
+    /\b(?:SubTree|AND|OR|NOT|Dist|XProd|Entity)\([^)]*\)|\bA (?:AND NOT\(B\)|AND B|OR B)|"[^"]*"/g
+  let end = 0
+  let html = ''
+  for (const match of text.matchAll(code)) {
+    html += escapeConceptDocText(text.slice(end, match.index))
+    html += `<code>${escapeConceptDocText(match[0])}</code>`
+    end = match.index + match[0].length
+  }
+  return html + escapeConceptDocText(text.slice(end))
+}
+
+// Returns safe HTML for the local Concept help dialog, never external documentation.
 export function getConceptFunctionDoc(locale: string, fun?: ExpressionFunction): string {
   const help = getConceptFunctionHelp(locale)
-  const description = help.functions[fun?.id || ''] || help.fallback
-  if (!fun) return description
-  const german = locale.toLowerCase().startsWith('de')
-  const min = fun.minArgumentNumber ?? '?'
-  const max = fun.maxArgumentNumber ?? (german ? 'unbegrenzt' : 'unlimited')
-  return `${description} ${fun.id}: ${german ? 'Argumentanzahl' : 'Argument count'} ${min}–${max}; ${german ? 'Notation' : 'notation'}: ${fun.notation || '?'}; ${german ? 'Kategorie' : 'category'}: ${fun.type || '?'}.`
+  const description = Object.hasOwn(help.functions, fun?.id || '')
+    ? help.functions[fun!.id]!
+    : help.fallback
+  const paragraphs = description.split(/(?<=\.)\s+(?=[A-ZÄÖÜ])/).map((paragraph) => {
+    const examples = /^(Examples?|Beispiele?): (.*)$/.exec(paragraph)
+    if (!examples) return `<p>${formatDocText(paragraph)}</p>`
+    return `<p><strong>${escapeConceptDocText(examples[1])}:</strong></p><ul>${examples[2]!
+      .split(/;\s+/)
+      .map((example) => `<li>${formatDocText(example)}</li>`)
+      .join('')}</ul>`
+  })
+  if (fun) {
+    const german = locale.toLowerCase().startsWith('de')
+    const min = fun.minArgumentNumber ?? '?'
+    const max = fun.maxArgumentNumber ?? (german ? 'unbegrenzt' : 'unlimited')
+    paragraphs.push(
+      `<p><strong>${escapeConceptDocText(fun.id)}</strong></p><ul>` +
+        `<li>${german ? 'Argumentanzahl' : 'Argument count'}: <code>${escapeConceptDocText(min)}–${escapeConceptDocText(max)}</code></li>` +
+        `<li>Notation: <code>${escapeConceptDocText(fun.notation || '?')}</code></li>` +
+        `<li>${german ? 'Kategorie' : 'Category'}: <code>${escapeConceptDocText(fun.type || '?')}</code></li></ul>`,
+    )
+  }
+  return paragraphs.join('')
 }
