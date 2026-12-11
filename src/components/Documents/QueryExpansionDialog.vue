@@ -1393,22 +1393,24 @@ function getTargetCategory(
 }
 
 function getCommonTargetCategory(targets: CompositeGroupingParts[]): SingleConcept | undefined {
-  // Include hidden/generated synonym drafts too: none may silently enter the searched subtree.
+  // Raw drafts establish identity/category metadata, not final subtree membership.
   const singles = rawGeneratedSingleConceptDrafts.value
   const draftsById = new Map(singles.map((draft) => [draft.id, draft]))
-  if (draftsById.size !== singles.length) return undefined
+  if (draftsById.size !== singles.length || singles.some((draft) => !draft.id)) return undefined
+  const selectedIds = new Set(selectedDraftIds.value)
+  const savedSingles = getSelectedSingleConceptDrafts(new Set(selectedIds))
   let commonCategory: SingleConcept | undefined
   for (const target of targets) {
     // Only shorten unambiguous subsets sharing the same generated preview category.
     const category = getTargetCategory(target, draftsById)
-    if (!category || (commonCategory && commonCategory.id !== category.id)) return undefined
+    if (!selectedIds.has(target.targetId) || !category || (commonCategory && commonCategory.id !== category.id)) return undefined
     commonCategory = category
   }
   if (!commonCategory?.id || !commonCategory.titles?.some(({ text }) => text.trim())) return undefined
-  // Compare all generated children, not just selected singles: deselection must not
-  // make a partial query appear to cover the original category.
+  // Match the exact hierarchy that preview/save will persist, including necessary parents.
   const categoryId = commonCategory.id
-  const children = singles.filter((draft) =>
+  if (!savedSingles.some((draft) => draft.id === categoryId)) return undefined
+  const children = savedSingles.filter((draft) =>
     draft.superConcepts?.some((parent) => parent.id === categoryId),
   )
   const targetIds = new Set(targets.map((target) => target.targetId))
@@ -1416,20 +1418,14 @@ function getCommonTargetCategory(targets: CompositeGroupingParts[]): SingleConce
   const childIds = new Set(children.map((child) => child.id))
   if (childIds.size !== targetIds.size || [...targetIds].some((id) => !childIds.has(id))) return undefined
   // A category label could imply descendant vocabulary absent from the query.
-  if (singles.some((draft) =>
+  if (savedSingles.some((draft) =>
     draft.superConcepts?.some((parent) => childIds.has(parent.id)),
   )) return undefined
   if (expansionResponse.value?.generatedEntityDrafts?.compositeConcepts?.some((draft) =>
+    !!draft.id && selectedIds.has(draft.id) &&
     draft.superConcepts?.some((parent) => parent.id === categoryId || childIds.has(parent.id)),
   )) return undefined
-  // Selection/dependencies still come from raw relation operands, never from the
-  // compressed expression (which references the category rather than its leaves).
-  const savedSingles = getSelectedSingleConceptDrafts(new Set(selectedDraftIds.value))
-  if (!savedSingles.some((draft) => draft.id === categoryId)) return undefined
-  const savedChildIds = new Set(savedSingles
-    .filter((draft) => draft.superConcepts?.some((parent) => parent.id === categoryId))
-    .map((draft) => draft.id))
-  if (savedChildIds.size !== targetIds.size || [...targetIds].some((id) => !savedChildIds.has(id))) return undefined
+  // Dependencies remain raw relation operands, never the compressed category reference.
   return commonCategory
 }
 
