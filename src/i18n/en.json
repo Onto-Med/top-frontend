@@ -320,7 +320,8 @@
       "savedComposites": "Queries to be saved",
       "noSelectedComposites": "No queries selected.",
       "selectConstituents": "Select individual relation targets",
-      "selectionDependencies": "Selecting a query also selects its required concepts. Deselecting a concept removes queries that require it."
+      "selectionDependencies": "Selecting a query also selects its required concepts. Deselecting a concept deselects query candidates that use it; reselecting it does not restore those candidates.",
+      "includedConcepts": "{count} included concepts | {count} included concept | {count} included concepts"
     }
   },
   "organisationPage": {

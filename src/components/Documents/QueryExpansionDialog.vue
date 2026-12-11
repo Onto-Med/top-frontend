@@ -439,6 +439,18 @@
                       <q-item-section>
                         <q-item-label>{{ getTitle(composite) }}</q-item-label>
                         <q-item-label caption>{{ formatPreviewExpression(composite.expression) }}</q-item-label>
+                        <details
+                          v-for="subtree in getPreviewSubtreeMembership(composite.expression)"
+                          :key="subtree.key"
+                          class="text-caption text-grey-7 q-mt-xs"
+                        >
+                          <summary class="subtree-membership-summary cursor-pointer">
+                            {{ subtree.title }} · {{ t('queryExpansion.preview.includedConcepts', subtree.names.length) }}
+                          </summary>
+                          <ul class="q-my-xs q-pl-md">
+                            <li v-for="(name, index) in subtree.names" :key="index">{{ name }}</li>
+                          </ul>
+                        </details>
                       </q-item-section>
                     </q-item>
                     <q-item v-if="preparedCompositeDrafts.length === 0">
@@ -1267,6 +1279,39 @@ function formatPreviewExpression(expression: Expression): string {
   return JSON.stringify(expression)
 }
 
+// Presentation only: describe the generated children-only shape, never guess arbitrary SubTree membership.
+function getPreviewSubtreeMembership(expression: Expression) {
+  const savedSingles = getSelectedSingleConceptDrafts(new Set(selectedDraftIds.value))
+  const summaries = new Map<string, { key: string; title: string; names: string[] }>()
+  const isOne = (argument: Expression | undefined) =>
+    !argument?.entityId && !argument?.functionId && !argument?.arguments?.length && argument?.values?.length === 1 &&
+    argument.values[0]?.dataType === DataType.Number &&
+    'value' in argument.values[0] && argument.values[0].value === 1
+  const visit = (node: Expression) => {
+    const args = node.arguments || []
+    const root = args[0]
+    if (node.functionId === 'SubTree' && args.length === 3 && root?.entityId &&
+      !root.functionId && !root.arguments?.length && !root.values?.length && isOne(args[1]) && isOne(args[2])) {
+      const categoryId = root.entityId
+      const category = savedSingles.find((draft) => draft.id === categoryId &&
+        draft.superConcepts?.some((parent) => parent.id === props.concept.id))
+      if (category) {
+        const key = `${categoryId}:1:1`
+        summaries.set(key, {
+          key,
+          title: getTitle(category),
+          names: savedSingles
+            .filter((draft) => draft.superConcepts?.some((parent) => parent.id === categoryId))
+            .map((draft) => getTitle(draft)),
+        })
+      }
+    }
+    args.forEach(visit)
+  }
+  visit(expression)
+  return [...summaries.values()]
+}
+
 function createSourceConceptWithSelectedSynonyms(selectedIds: Set<string>): SingleConcept | undefined {
   const selectedSynonyms = synonymPreviewConcepts.value
     .filter((synonym) => selectedIds.has(synonym.id))
@@ -1824,6 +1869,19 @@ function confirmUnsupportedRelationMappings(): Promise<boolean> {
 </script>
 
 <style lang="scss">
+.subtree-membership-summary {
+  list-style: none;
+
+  &::before {
+    content: '▸';
+    margin-right: 0.25em;
+  }
+}
+
+details[open] > .subtree-membership-summary::before {
+  content: '▾';
+}
+
 .query-expansion-dialog {
   min-width: min(1100px, 95vw);
   max-width: 95vw;

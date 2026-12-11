@@ -320,7 +320,8 @@
       "savedComposites": "Zu speichernde Abfragen",
       "noSelectedComposites": "Keine Abfragen ausgewählt.",
       "selectConstituents": "Einzelne Relationsziele auswählen",
-      "selectionDependencies": "Beim Auswählen einer Abfrage werden auch die benötigten Konzepte ausgewählt. Beim Abwählen eines Konzepts werden die darauf angewiesenen Abfragen abgewählt."
+      "selectionDependencies": "Beim Auswählen einer Abfrage werden auch die benötigten Konzepte ausgewählt. Beim Abwählen eines Konzepts werden die darauf angewiesenen Abfragekandidaten abgewählt; erneutes Auswählen stellt diese Kandidaten nicht wieder her.",
+      "includedConcepts": "{count} enthaltene Konzepte | {count} enthaltenes Konzept | {count} enthaltene Konzepte"
     }
   },
   "organisationPage": {
