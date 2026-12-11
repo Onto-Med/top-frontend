@@ -540,11 +540,11 @@ export const useEntityStore = defineStore('entity', {
     },
 
     hasSuperCategory(entity: Category | Phenotype, category: Category): boolean {
-      return entity.superCategories?.findIndex((c) => c.id === category.id) !== -1
+      return entity.superCategories?.some((c) => c.id === category.id) ?? false
     },
 
     hasSuperConcept(entity: Concept, concept: SingleConcept): boolean {
-      return entity.superConcepts?.findIndex((c) => c.id === concept.id) !== -1
+      return entity.superConcepts?.some((c) => c.id === concept.id) ?? false
     },
 
     isCategory(entity: Entity): entity is Category {
