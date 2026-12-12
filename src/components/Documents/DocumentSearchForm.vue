@@ -7,10 +7,23 @@
             {{ t('concept', 2) }}
           </div>
           <q-space />
+          <q-btn
+            icon="refresh"
+            flat
+            no-caps
+            no-wrap
+            class="q-py-none"
+            :label="t('reload')"
+            :title="t('reload')"
+            :aria-label="t('reload')"
+            :loading="conceptsLoading"
+            :disable="!conceptReloadAvailable"
+            @click="reloadConcepts().catch((e: Error) => renderError(e))"
+          />
           <q-separator v-if="isAdmin" vertical />
           <q-btn
             v-if="isAdmin"
-            :disable="!dataSource || !conceptGraphApiAccessible"
+            :disable="!pipelineManagementAvailable"
             flat
             no-caps
             no-wrap
@@ -24,7 +37,7 @@
 
         <q-separator />
 
-        <q-card-section v-if="conceptGraphApiAccessible">
+        <q-card-section v-if="conceptGraphApiAccessible && graphContextAvailable">
           <q-select
             :model-value="conceptMode"
             :options="conceptModeOptions"
@@ -80,21 +93,19 @@
                 dense
                 @update:model-value="prepareSelectedConcepts()"
               />
-              <div v-if="!conceptGraphApiAccessible" class="q-pa-md text-grey">
+              <div v-if="!graphContextAvailable" class="q-pa-md text-grey">
+                Graph filtering and highlighting require a selected analysis with verified
+                source/index binding. Ordinary browsing and import remain available.
+              </div>
+              <div v-else-if="!conceptGraphApiAccessible" class="q-pa-md text-grey">
                 <div class="q-gutter-md text-center">
                   <div>{{ t('conceptCluster.noApiAccessible') }}</div>
                 </div>
               </div>
-              <div v-else-if="!concepts.length && !conceptsLoading" class="q-pa-md text-grey">
+              <div v-if="graphLoadError" class="q-pa-md text-negative">{{ graphLoadError }}</div>
+              <div v-if="graphContextAvailable && conceptGraphApiAccessible && !concepts.length && !conceptsLoading" class="q-pa-md text-grey">
                 <div class="q-gutter-md text-center">
                   <div>{{ t('conceptCluster.noConceptsAvailable') }}</div>
-                  <q-btn
-                    icon="refresh"
-                    dense
-                    :disable="!dataSource"
-                    :label="t('reload')"
-                    @click="reloadConcepts().catch((e: Error) => renderError(e))"
-                  />
                 </div>
               </div>
             </div>
@@ -114,12 +125,12 @@
           <q-separator vertical />
           <q-btn
             v-if="withRag"
-            :disable="!dataSource || provideUpload"
+            :disable="!migrationActionsAvailable"
             flat
             no-caps
             no-wrap
             class="q-py-none"
-            @click="poseQuestionToRag"
+            @click="poseQuestionToRag().catch((e: Error) => renderError(e))"
           >
             <q-icon v-if="dataSource" :style="{ color: ragColor }" name="smart_toy" />
             <q-icon v-else name="smart_toy" />
@@ -151,6 +162,7 @@
                 :grid="$q.screen.xs"
                 :name="t('document')"
                 :page="documents"
+                :row-key="documentRowKey"
                 :loading="documentsLoading"
                 :columns="cols"
                 :create="false"
@@ -160,7 +172,7 @@
                 @request="
                   (name, page) => reloadDocuments(name, page).catch((e: Error) => renderError(e))
                 "
-                @row-clicked="chooseDocument($event)"
+                @row-clicked="chooseDocument($event).catch((e: Error) => renderError(e))"
               >
                 <template v-if="query" #action-buttons>
                   <q-btn
@@ -242,7 +254,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, inject, onMounted, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   ConceptClusterApiKey,
@@ -264,6 +276,8 @@ import {
 import useNotify from 'src/mixins/useNotify'
 import TableWithActions from 'components/TableWithActions.vue'
 import DocumentDetailsDialog from 'components/Documents/DocumentDetailsDialog.vue'
+import { documentReferenceKey, requireDocumentReference } from 'src/utils/documentReference'
+import { isCompatibleAnalysis, type VerifiedAnalysis } from 'src/utils/analysisSelection'
 import { QTableProps, useQuasar } from 'quasar'
 import { useEntityStore } from 'src/stores/entity-store'
 import { storeToRefs } from 'pinia'
@@ -280,22 +294,24 @@ interface ConceptColor {
 
 const props = defineProps<{
   dataSource?: DataSource
+  selectedIndex?: string
+  selectedAnalysis?: VerifiedAnalysis
   query?: Query
   documentFilter?: Array<string>
   documentQueryOffsets?: { [key: string]: string[] }
   withRag: boolean
 }>()
 
-const emit = defineEmits(['clearQuery'])
+const emit = defineEmits(['clearQuery', 'analysesChanged'])
 
 const { t } = useI18n()
 const $q = useQuasar()
 const { renderError } = useNotify()
 const router = useRouter()
 const documentApi = inject(DocumentApiKey)
+const ragApi = inject(RagApiKey)
 const conceptApi = inject(ConceptClusterApiKey)
 const conceptPipelineApi = inject(ConceptPipelineApiKey)
-const ragApi = inject(RagApiKey)
 const entityStore = useEntityStore()
 const { isAdmin } = storeToRefs(entityStore)
 const documents = ref<DocumentPage>()
@@ -303,12 +319,28 @@ const document_ = ref<Document>()
 const concepts = ref<ConceptCluster[]>([])
 const conceptsLoading = ref(false)
 const documentsLoading = ref(false)
+const graphContextAvailable = computed(() => !props.query && isCompatibleAnalysis(
+  props.selectedAnalysis, props.dataSource?.id, props.selectedIndex,
+))
+const selectedProcessId = computed(() => graphContextAvailable.value
+  ? props.selectedAnalysis?.processId : undefined)
+const pipelineManagementAvailable = computed(() => !props.query && !!props.dataSource?.id &&
+  !!props.selectedIndex && conceptGraphApiAccessible.value && !loading.value && !isUploading.value)
+const migrationActionsAvailable = computed(() => graphContextAvailable.value && pipelineManagementAvailable.value)
+// Binding, not graph readiness: a previously incomplete pipeline must remain retryable.
+const conceptReloadAvailable = computed(() => migrationActionsAvailable.value && !!conceptApi && !!conceptPipelineApi)
+const graphLoadError = ref('')
+let conceptRequest = 0
+const documentLoadError = ref('')
 const noDocumentReason = computed(() => {
+  if (documentLoadError.value) return documentLoadError.value
+  if (props.query) return 'Historical query browsing is unavailable: the backend does not persist or restore the original index scope. Current indices cannot safely substitute for it.'
+  if (props.dataSource && !props.selectedIndex) return 'Select an authorized index / collection.'
   if (documents.value == undefined && props.dataSource == undefined)
     return t('documentSearch.noDatasourceChosen')
   return t('documentSearch.noDocumentIndexServer')
 })
-const conceptGraphApiAccessible = ref(true)
+const conceptGraphApiAccessible = ref(false)
 const selectedConcepts = ref<number[]>([])
 const distinctColors = [
   '#556b2f',
@@ -453,14 +485,8 @@ const pipelineConfigMap = ref<Map<string, Map<string, string>>>(
   new Map<string, Map<string, string>>(),
 )
 
-const conceptClusterIds = computed(() =>
-  selectedConcepts.value.map((c) => concepts.value[c]?.id).filter((id) => id !== undefined),
-)
-
 const ragColorInactive = '#C91400'
-const ragColorActive = 'green'
 const ragColor = ref<string>(ragColorInactive)
-const hasActiveRagComponent = ref<boolean>(false)
 const ragResult = ref<RAGAnswer>()
 const ragQuestion = ref<string>()
 
@@ -471,16 +497,49 @@ onMounted(() => {
 watch([mostImportantNodes, conceptMode, selectedConcepts, () => props.documentFilter], () => {
   reloadDocuments().catch((e: Error) => onDocumentLoadError(e))
 })
-watch(() => props.dataSource, loadContent)
+watch([() => props.dataSource, () => props.selectedIndex, () => props.query,
+  () => props.selectedAnalysis], loadContent, { flush: 'sync' })
+let selectionVersion = 0
+let navigationRequest = 0
+let detailsDialog: ReturnType<typeof $q.dialog> | undefined
+let ragDialog: ReturnType<typeof $q.dialog> | undefined
+let pipelineDialog: ReturnType<typeof $q.dialog> | undefined
+onBeforeUnmount(() => {
+  ++selectionVersion
+  ++conceptRequest
+  ++navigationRequest
+  detailsDialog?.hide()
+  ragDialog?.hide()
+  pipelineDialog?.hide()
+  ++documentRequest
+  window.clearTimeout(uploadInterval.value)
+})
 
 async function loadContent() {
-  concepts.value.length = 0
-  filesToUpload.value.length = 0
-  return checkActiveCGApi()
-    .then(reloadConcepts)
-    .then(() => reloadDocuments().catch((e: Error) => onDocumentLoadError(e)))
-    .then(checkActiveRag)
-    .catch((e: Error) => renderError(e))
+  const selection = ++selectionVersion
+  conceptGraphApiAccessible.value = false
+  pipelineDialog?.hide()
+  pipelineDialog = undefined
+  ragDialog?.hide()
+  ragDialog = undefined
+  ragResult.value = undefined
+  ragQuestion.value = undefined
+  ragColor.value = ragColorInactive
+  ++conceptRequest
+  conceptsLoading.value = false
+  graphLoadError.value = ''
+  window.clearTimeout(uploadInterval.value)
+  isUploading.value = false
+  provideUpload.value = false
+  documents.value = undefined
+  concepts.value = []
+  selectedConcepts.value = []
+  filesToUpload.value = []
+  await reloadDocuments().catch((e: Error) => onDocumentLoadError(e))
+  if (selection === selectionVersion && props.dataSource?.id && props.selectedIndex && !props.query)
+    await checkActiveCGApi().then((active) => {
+      if (active && selection === selectionVersion && graphContextAvailable.value) return reloadConcepts()
+    })
 }
 
 function onDocumentLoadError(e: Error) {
@@ -489,6 +548,8 @@ function onDocumentLoadError(e: Error) {
 }
 
 async function checkActiveCGApi() {
+  const selection = selectionVersion
+  if (!props.dataSource?.id || !props.selectedIndex || props.query) return false
   if (!conceptPipelineApi) {
     conceptGraphApiAccessible.value = false
     return Promise.resolve(false)
@@ -496,127 +557,150 @@ async function checkActiveCGApi() {
   return conceptPipelineApi
     .getConceptPipelineManagerStatus()
     .then((r) => {
+      if (selection !== selectionVersion) return false
       conceptGraphApiAccessible.value = (r.data.enabled && r.data.status) || false
       return conceptGraphApiAccessible.value
     })
     .catch((e: Error) => {
+      if (selection !== selectionVersion) return false
       conceptGraphApiAccessible.value = false
       renderError(e)
       return false
     })
 }
 
-function switchRagIconColor() {
-  ragColor.value = hasActiveRagComponent.value ? ragColorActive : ragColorInactive
-}
-
-async function checkActiveRag() {
-  const process = props.dataSource?.id
-  if (!ragApi || process === undefined || !props.withRag || !conceptGraphApiAccessible.value) {
-    hasActiveRagComponent.value = false
-    return Promise.resolve(false)
+function documentRowKey(document: Document): string {
+  try {
+    return documentReferenceKey(requireDocumentReference(document))
+  } catch {
+    // Missing references may be displayed, but must never become navigable IDs.
+    return JSON.stringify(['missing-reference', documents.value?.content.indexOf(document)])
   }
-  return ragApi
-    .getStatusOfRAG(process)
-    .then((r) => {
-      hasActiveRagComponent.value = r.data.active || false
-      switchRagIconColor()
-      return hasActiveRagComponent.value
-    })
-    .catch((e: Error) => {
-      hasActiveRagComponent.value = false
-      renderError(e)
-      return false
-    })
 }
 
-async function filterDocuments(): Promise<Map<string, string | undefined>> {
-  if (!props.dataSource || documentApi === undefined) return Promise.reject()
-  const filteredDocuments = new Map<string, string | undefined>()
+function documentRequestArguments(
+  source: string,
+  index: string,
+  name: string | undefined,
+  page: number,
+): Parameters<NonNullable<typeof documentApi>['getDocuments']> {
+  return [
+    source,
+    index,
+    selectedConcepts.value.length ? selectedProcessId.value : undefined,
+    name,
+    props.documentFilter,
+    undefined,
+    selectedConcepts.value.length ? selectedConcepts.value.map((idx) => concepts.value[idx]!.id) : undefined,
+    undefined,
+    conceptMode.value,
+    mostImportantNodes.value,
+    page,
+  ]
+}
+
+async function filterDocuments(): Promise<Map<string, Document>> {
+  if (!props.dataSource || !props.selectedIndex || props.query || documentApi === undefined)
+    throw new Error('Select a source and index for ordinary document browsing.')
+  const source = props.dataSource.id
+  const index = props.selectedIndex
+  const selection = selectionVersion
+  const filteredDocuments = new Map<string, Document>()
   let page = 1
   let breakWhile = false
   while (!breakWhile) {
+    if (selection !== selectionVersion) throw new Error('The document selection changed. Please retry.')
     await documentApi
-      .getDocuments(
-        props.dataSource.id,
-        undefined,
-        props.documentFilter,
-        undefined,
-        conceptClusterIds.value,
-        undefined,
-        conceptMode.value,
-        mostImportantNodes.value,
-        page,
-      )
+      .getDocuments(...documentRequestArguments(source, index, undefined, page))
       .then((r) => {
         r.data.content.forEach((doc) => {
-          if (doc != undefined && doc.id != undefined) filteredDocuments.set(doc.id, doc.name)
+          const reference = requireDocumentReference(doc)
+          filteredDocuments.set(documentReferenceKey(reference), doc)
         })
-        if (page++ > r.data.totalPages) breakWhile = true
+        if (page++ >= r.data.totalPages) breakWhile = true
       })
   }
+  if (selection !== selectionVersion) throw new Error('The document selection changed. Please retry.')
   return filteredDocuments
 }
 
 async function reloadConcepts() {
-  if (!props.dataSource) concepts.value.length = 0
-  if (!props.dataSource || !conceptApi || !documentApi || conceptsLoading.value)
-    return Promise.reject()
+  const process = selectedProcessId.value
+  if (!process || !conceptApi || !conceptPipelineApi || !conceptGraphApiAccessible.value ||
+      conceptsLoading.value) return
+  const request = ++conceptRequest
+  const selection = selectionVersion
   conceptsLoading.value = true
-  return checkPipeline()
-    .then(() => conceptApi.getConceptClusters(undefined, undefined, false, props.dataSource?.id))
-    .then((r) => {
-      concepts.value = r.data.content
-      concepts.value.forEach((_, index) => {
-        conceptColors.push({
-          'background-color': distinctColors[index],
-          color: distinctColorsFont[index],
-        })
+  graphLoadError.value = ''
+  try {
+    await checkPipeline(process)
+    if (selection !== selectionVersion || request !== conceptRequest) return
+    const response = await conceptApi.getConceptClusters(undefined, undefined, false, process)
+    if (selection !== selectionVersion || request !== conceptRequest) return
+    const selectedIds = new Set(selectedConcepts.value.map((index) => concepts.value[index]?.id))
+    const nextSelection = response.data.content.flatMap((concept, index) =>
+      concept.id && selectedIds.has(concept.id) ? [index] : [])
+    concepts.value = response.data.content
+    conceptColors.length = 0
+    concepts.value.forEach((_, index) => {
+      conceptColors.push({
+        'background-color': distinctColors[index],
+        color: distinctColorsFont[index],
       })
-      selectedColors.value = new Array(concepts.value.length).fill({
-        'background-color': '',
-        color: '',
-      }) as ConceptColor[]
-      selectedConcepts.value = []
-      return Promise.resolve()
     })
-    .catch(() => reloadDocuments())
-    .catch((e: Error) => onDocumentLoadError(e))
-    .finally(() => (conceptsLoading.value = false))
+    selectedColors.value = new Array(concepts.value.length).fill({
+      'background-color': '', color: '',
+    }) as ConceptColor[]
+    nextSelection.forEach((index) => (selectedColors.value[index] = conceptColors[index]))
+    // Avoid reloading ordinary documents (and their table filter/page) when nothing changed.
+    if (nextSelection.length !== selectedConcepts.value.length ||
+        nextSelection.some((index, position) => index !== selectedConcepts.value[position]))
+      selectedConcepts.value = nextSelection
+  } catch (error) {
+    if (selection !== selectionVersion || request !== conceptRequest) return
+    concepts.value = []
+    if (selectedConcepts.value.length) selectedConcepts.value = []
+    graphLoadError.value = 'The selected analysis graph is unavailable or not ready. Its input binding alone does not establish an imported corpus. Ordinary browsing remains available.'
+    renderError(error instanceof Error ? error : new Error(graphLoadError.value))
+  } finally {
+    if (request === conceptRequest) conceptsLoading.value = false
+  }
 }
 
+let documentRequest = 0
 async function reloadDocuments(name?: string, page = 1) {
-  // if (!props.dataSource) documents.value = undefined
-  if (!props.dataSource || !documentApi || documentsLoading.value || !props.dataSource)
-    return Promise.reject()
+  ++navigationRequest
+  detailsDialog?.hide()
+  detailsDialog = undefined
+  const request = ++documentRequest
   documents.value = undefined
   document_.value = undefined
-
+  documentLoadError.value = ''
+  provideUpload.value = false
+  if (!props.dataSource || !props.selectedIndex || props.query || !documentApi) {
+    documentsLoading.value = false
+    return
+  }
   documentsLoading.value = true
   return documentApi
-    .getDocuments(
-      props.dataSource.id,
-      name,
-      props.documentFilter,
-      undefined,
-      conceptClusterIds.value,
-      undefined,
-      conceptMode.value,
-      mostImportantNodes.value,
-      page,
-    )
+    .getDocuments(...documentRequestArguments(props.dataSource.id, props.selectedIndex, name, page))
     .then((r) => {
+      if (request !== documentRequest) return
       documents.value = r.data.content != undefined ? r.data : undefined
       provideUpload.value = false
     })
     .catch((e) => {
-      if (e.status === 404) {
-        provideUpload.value = true
-      } else {
-        renderError(e)
-      }
+      if (request !== documentRequest) return
+      const graphFiltered = selectedConcepts.value.length > 0
+      provideUpload.value = !graphFiltered && (e.response?.status === 404 || e.status === 404)
+      documentLoadError.value = graphFiltered
+        ? 'Documents for this analysis could not be loaded. The graph corpus may be unavailable; clear the concept selection or choose None for ordinary browsing.'
+        : 'Documents could not be loaded for the selected source/index.'
+      renderError(e)
     })
-    .finally(() => (documentsLoading.value = false))
+    .finally(() => {
+      if (request === documentRequest) documentsLoading.value = false
+    })
 }
 
 function setConceptMode(newMode = DocumentGatheringMode.Exclusive) {
@@ -627,8 +711,8 @@ function setConceptMode(newMode = DocumentGatheringMode.Exclusive) {
 }
 
 function prepareSelectedConcepts() {
-  if (conceptMode.value === DocumentGatheringMode.Exclusive) {
-    selectedConcepts.value = [selectedConcepts.value.at(-1) as number]
+  if (conceptMode.value === DocumentGatheringMode.Exclusive && selectedConcepts.value.length > 1) {
+    selectedConcepts.value = selectedConcepts.value.slice(-1)
   }
   selectedColors.value.fill({
     'background-color': '',
@@ -637,59 +721,75 @@ function prepareSelectedConcepts() {
   selectedConcepts.value.forEach((idx) => (selectedColors.value[idx] = conceptColors[idx]))
 }
 
-async function checkPipeline() {
-  if (!props.dataSource || !conceptGraphApiAccessible.value) return Promise.reject()
-  return conceptPipelineApi
-    ?.getConceptGraphPipelineById(props.dataSource.id)
-    .then((r) => r.data.status === PipelineResponseStatus.Successful)
-    .then((r) => (!r ? Promise.reject() : true))
+async function checkPipeline(process: string) {
+  if (!graphContextAvailable.value || !conceptPipelineApi || !conceptGraphApiAccessible.value)
+    throw new Error('Analysis pipeline status is unavailable.')
+  const response = await conceptPipelineApi.getConceptGraphPipelineById(process)
+  if (response.data.status !== PipelineResponseStatus.Successful)
+    throw new Error('The selected analysis pipeline is not complete.')
 }
 
 async function chooseDocument(document: Document) {
+  const key = documentReferenceKey(requireDocumentReference(document))
+  const selection = selectionVersion
+  const navigation = ++navigationRequest
   const filteredDocuments = await filterDocuments()
-  if (filteredDocuments === undefined) return
-  $q.dialog({
+  if (selection !== selectionVersion || navigation !== navigationRequest) return
+  // Keep the clicked original even if an alias rolled over during pagination.
+  filteredDocuments.set(key, document)
+  detailsDialog?.hide()
+  const dialog = $q.dialog({
     component: DocumentDetailsDialog,
     componentProps: {
       document: document,
-      availableDocuments: [...filteredDocuments]
+      availableDocuments: [...filteredDocuments.values()]
         .sort((a, b) => {
-          const name_this = a[1]
-          const name_that = b[1]
+          const name_this = a.name
+          const name_that = b.name
           if (name_this === undefined && name_that === undefined) return 0
           if (name_this === undefined) return -1
           if (name_that === undefined) return 1
           if (name_this > name_that) return 1
           if (name_this < name_that) return -1
           return 0
-        })
-        .map((entry) => entry[0]),
-      documentQueryOffsets:
-        props.documentQueryOffsets === undefined || document.id == null
-          ? undefined
-          : props.documentQueryOffsets,
+        }),
+      selectedIndex: props.selectedIndex,
+      selectedAnalysis: props.selectedAnalysis,
+      documentQueryOffsets: props.documentQueryOffsets,
       dataSource: props.dataSource,
       selectedConcepts: selectedConcepts.value,
       conceptColors: conceptColors,
       concepts: concepts.value,
     },
   })
+  detailsDialog = dialog
+  // Quasar disposes its VM on dismissal; a later hide() on that handle is unsafe.
+  dialog.onDismiss(() => {
+    if (detailsDialog === dialog) detailsDialog = undefined
+  })
 }
 
 function showRegenerateDialog() {
-  if (!isAdmin.value || !props.dataSource) return
-  $q.dialog({
+  if (!pipelineManagementAvailable.value || !isAdmin.value || !props.dataSource ||
+      !props.selectedIndex) return
+  const dialog = $q.dialog({
     component: ConceptClusterDialog,
     componentProps: {
-      dataSource: props.dataSource,
+      dataSource: { ...props.dataSource },
+      selectedIndex: props.selectedIndex,
+      processId: selectedProcessId.value,
       conceptCluster: concepts.value,
       configJsonMap: pipelineConfigMap.value,
+      onPipelineChanged: () => emit('analysesChanged'),
     },
   }).onOk((payload) => {
-    if (payload != undefined) {
-      if (payload.deletedPipeline || payload.finishedPipelineManager)
-        reloadConcepts().catch((e: Error) => renderError(e))
-    }
+    if (payload?.changed) emit('analysesChanged')
+    else if (payload?.finishedPipelineManager)
+      reloadConcepts().catch((e: Error) => renderError(e))
+  })
+  pipelineDialog = dialog
+  dialog.onDismiss(() => {
+    if (pipelineDialog === dialog) pipelineDialog = undefined
   })
 }
 
@@ -702,8 +802,14 @@ function routeToDocumentQuery() {
 }
 
 async function poseQuestionToRag() {
-  if (!props.dataSource || !documentApi || documentsLoading.value) return
-  if (!hasActiveRagComponent.value) {
+  const process = selectedProcessId.value
+  const selection = selectionVersion
+  if (!migrationActionsAvailable.value || !process || !ragApi) return
+  await checkPipeline(process)
+  const status = await ragApi.getStatusOfRAG(process)
+  if (selection !== selectionVersion) return
+  ragColor.value = status.data.active ? 'green' : ragColorInactive
+  if (!status.data.active) {
     $q.dialog({
       title: t('ragInitNotSupportedTitle'),
       message: t('ragInitNotSupported'),
@@ -711,65 +817,79 @@ async function poseQuestionToRag() {
     })
     return
   }
-  const filteredDocuments = await filterDocuments()
-  if (filteredDocuments === undefined) return
-
-  $q.dialog({
+  const dialog = $q.dialog({
     component: RAGQuestionDialog,
     componentProps: {
-      documents: [...filteredDocuments].map((entry) => entry[0]),
-      process: props.dataSource.id,
+      // Bare listing IDs cannot safely scope the RAG corpus.
+      process,
       previousResult: ragResult.value,
       previousQuestion: ragQuestion.value,
+      dataSource: props.dataSource,
+      selectedConcepts: selectedConcepts.value,
+      conceptColors: conceptColors,
+      concepts: concepts.value,
     },
   }).onOk((payload) => {
+    if (selection !== selectionVersion) return
     if (payload != undefined) {
       ragResult.value = {
         info: payload.answer != undefined ? payload.answer.info : undefined,
         answer: payload.answer != undefined ? payload.answer.answer : '',
-      } as RAGAnswer
+      }
       ragQuestion.value = payload.question
     } else {
       ragResult.value = undefined
       ragQuestion.value = undefined
     }
   })
+  ragDialog = dialog
+  dialog.onDismiss(() => {
+    if (ragDialog === dialog) ragDialog = undefined
+  })
 }
 
 async function uploadFiles() {
-  if (props.dataSource == undefined || documentApi == undefined) return Promise.reject()
+  const source = props.dataSource?.id
+  const index = props.selectedIndex
+  const language = documentLanguage.value
+  if (!source || !index || !documentApi || props.query || isUploading.value) return
+  const selection = selectionVersion
   isUploading.value = true
-  const documentPromises = filesToUpload.value.map(async (d) => {
-    return {
+  try {
+    const documents = await Promise.all(filesToUpload.value.map(async (file) => ({
       id: uuidv4(),
-      name: d.name,
-      text: await (d as Blob).text(),
-    } as Document
-  })
-  await Promise.all(documentPromises)
-    .then((documents) =>
-      documentApi.importDocuments(props.dataSource!.id, documentLanguage.value, documents),
-    )
-    .then((importStatus) => checkForUpload(importStatus.data))
+      name: file.name,
+      text: await file.text(),
+    })))
+    if (selection !== selectionVersion) return
+    const response = await documentApi.importDocuments(source, index, language, documents)
+    if (selection === selectionVersion)
+      checkForUpload(response.data, source, index, selection)
+  } catch (e) {
+    if (selection === selectionVersion) isUploading.value = false
+    renderError(e instanceof Error ? e : new Error('Document import failed.'))
+  }
 }
 
-function checkForUpload(importStatus: DocumentImport) {
-  if (props.dataSource == undefined || documentApi == undefined) return
-  isUploading.value = true
-  documentApi
-    ?.getDocuments(props.dataSource.id)
+function checkForUpload(importStatus: DocumentImport, source: string, index: string, selection: number) {
+  if (!documentApi || selection !== selectionVersion) return
+  documentApi.getDocuments(source, index)
     .then((p) => {
-      if (p.data.totalElements >= (importStatus.count != undefined ? importStatus.count : 0)) {
+      if (selection !== selectionVersion) return
+      if (p.data.totalElements >= (importStatus.count ?? 0)) {
         isUploading.value = false
-        window.clearInterval(uploadInterval.value)
-        reloadDocuments().catch((e: Error) => onDocumentLoadError(e))
+        void reloadDocuments().catch((e: Error) => onDocumentLoadError(e))
       } else {
         uploadInterval.value = window.setTimeout(() => {
-          checkForUpload(importStatus)
+          checkForUpload(importStatus, source, index, selection)
         }, 5000)
       }
     })
-    .catch((e) => renderError(e))
+    .catch((e) => {
+      if (selection !== selectionVersion) return
+      isUploading.value = false
+      renderError(e)
+    })
 }
 </script>
 

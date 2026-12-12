@@ -22,6 +22,8 @@
         emit-value
         map-options
       />
+      <q-select v-model="selectedIndex" :options="indexOptions" label="Index / collection"
+        :error="!selectedIndex" emit-value map-options />
     </div>
 
     <q-separator vertical class="gt-xs" />
@@ -123,6 +125,7 @@
       color="primary"
       :label="t('exportThing', { thing: t('query') })"
       :title="t('queryExportDescription')"
+      :disable="!configurationComplete"
       @click="exportQuery"
     />
   </q-card-actions>
@@ -160,6 +163,7 @@ const queryApi = inject(QueryApiKey)
 
 const name = ref<string>()
 const dataSource = ref<string>()
+const selectedIndex = ref<string>()
 const entity = ref<SingleConcept | CompositeConcept>()
 const allString = 'all'
 const language = ref<string | undefined>(allString)
@@ -177,8 +181,9 @@ const dataSources = ref([] as DataSource[])
 
 function prefillQuery(query: ConceptQuery, preselectedDataSource: DataSource | undefined) {
   entity.value = entityStore.getEntity(query.entityId)
-  language.value = query.language
-  dataSource.value = preselectedDataSource != undefined ? preselectedDataSource.id : undefined
+  language.value = query.language ?? allString
+  dataSource.value = preselectedDataSource?.id ?? query.dataSource
+  selectedIndex.value = query.index
 }
 
 fileReader.onload = (e) =>
@@ -204,17 +209,33 @@ onMounted(() => {
 
 watch(splitterModel, (newVal) => $q.localStorage.set('conceptQuerySplitterWidth', newVal))
 
-const configurationComplete = computed(() => dataSource.value && language.value && entity.value)
+const indexOptions = computed(() => {
+  const indices: unknown = dataSources.value.find((source) => source.id === dataSource.value)?.indices
+  const values = indices instanceof Set ? [...indices] : Array.isArray(indices) ? indices : []
+  return [...new Set(values.filter(
+    (value): value is string => typeof value === 'string' && value.trim().length > 0,
+  ))]
+})
+watch(dataSource, () => {
+  selectedIndex.value = indexOptions.value.length === 1 ? indexOptions.value[0] : undefined
+}, { flush: 'sync' })
+watch(indexOptions, () => {
+  if (!selectedIndex.value && indexOptions.value.length === 1) selectedIndex.value = indexOptions.value[0]
+})
+const configurationComplete = computed(() => !!query.value)
 
-const query = computed(() => {
+const query = computed<ConceptQuery | undefined>(() => {
+  if (!dataSource.value || !selectedIndex.value || !indexOptions.value.includes(selectedIndex.value) ||
+      !language.value || !entity.value?.id) return undefined
   return {
     id: (uuidv4 as () => string)(),
     name: name.value,
     dataSource: dataSource.value,
-    entityId: entity.value?.id,
-    language: language.value,
+    index: selectedIndex.value,
+    entityId: entity.value.id,
+    language: language.value === allString ? undefined : language.value,
     type: QueryType.Concept,
-  } as ConceptQuery
+  }
 })
 
 async function reloadDataSources() {
@@ -225,6 +246,7 @@ async function reloadDataSources() {
 }
 
 function exportQuery() {
+  if (!query.value) return
   exportFile(
     new Date().toISOString() + '_documentQuery_' + (name.value || 'top_query') + '.json',
     JSON.stringify(query.value),
@@ -242,19 +264,13 @@ function onExecute() {
     name.value = getTitle(entity.value)
   }
 
-  emit(
-    'execute',
-    JSON.parse(
-      JSON.stringify(query.value, (key, value: string) =>
-        key === 'language' && value === allString ? undefined : value,
-      ),
-    ) as ConceptQuery,
-  )
+  if (query.value) emit('execute', query.value)
 }
 
 function reset(preselectedDataSource: DataSource | undefined) {
   name.value = undefined
-  dataSource.value = preselectedDataSource != undefined ? preselectedDataSource.id : undefined
+  dataSource.value = preselectedDataSource?.id
+  selectedIndex.value = indexOptions.value.length === 1 ? indexOptions.value[0] : undefined
   entity.value = undefined
   language.value = allString
   reloadEntities().catch((e: Error) => renderError(e))

@@ -19,7 +19,11 @@
           <q-item-label class="text-bold">
             {{ functionType.label }}
             <q-btn
-              v-if="baseDocUrl && !noDocFunctionTypes.includes(functionType.value)"
+              v-if="
+                !localDocumentation &&
+                baseDocUrl &&
+                !noDocFunctionTypes.includes(functionType.value)
+              "
               dense
               flat
               round
@@ -42,9 +46,9 @@
               @click="onSelect(fun)"
             >
               <q-item-section
-                v-if="baseDocUrl && !noDocFunctionTypes.includes(fun.type)"
+                v-if="localDocumentation || (baseDocUrl && !noDocFunctionTypes.includes(fun.type))"
                 :title="t('rightClickShowDoc')"
-                @click.right="showFunctionDoc(fun)"
+                @click.right.prevent.stop="showFunctionDoc(fun)"
               >
                 {{ te('functions.' + fun.id) ? t('functions.' + fun.id) : fun.title }}
               </q-item-section>
@@ -58,7 +62,13 @@
     </div>
     <q-separator />
     <q-list dense>
-      <q-item v-if="value" clickable target="_blank" :href="toFunctionDocUrl(value)">
+      <q-item
+        v-if="value"
+        clickable
+        :target="localDocumentation ? undefined : '_blank'"
+        :href="localDocumentation ? undefined : toFunctionDocUrl(value)"
+        @click="localDocumentation && showFunctionDoc(value)"
+      >
         <q-item-section>
           {{ t('showThing', { thing: t('documentation') }) }}
         </q-item-section>
@@ -89,6 +99,7 @@ import { useI18n } from 'vue-i18n'
 
 const props = defineProps({
   value: Object as () => ExpressionFunction,
+  localDocumentation: Boolean,
   enclosable: {
     type: Boolean,
     default: true,
@@ -101,7 +112,7 @@ const props = defineProps({
   excludeFunctionTypes: Array as () => string[],
   excludeFunctions: Array as () => string[],
 })
-const emit = defineEmits(['enclose', 'remove', 'select'])
+const emit = defineEmits(['enclose', 'remove', 'select', 'documentation'])
 
 // eslint-disable-next-line @typescript-eslint/unbound-method
 const { t, te } = useI18n()
@@ -176,6 +187,11 @@ function showChangeOptions() {
 }
 
 function showFunctionDoc(fun: ExpressionFunction) {
+  if (props.localDocumentation) {
+    menu.value?.hide()
+    emit('documentation', fun)
+    return
+  }
   if (baseDocUrl.value && fun.type && !noDocFunctionTypes.includes(fun.type))
     window.open(toFunctionDocUrl(fun), '_blank')
 }

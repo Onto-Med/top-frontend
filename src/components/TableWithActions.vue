@@ -11,7 +11,7 @@
         class="sticky-header-table"
         flat
         hide-pagination
-        row-key="id"
+        :row-key="rowKey"
       >
         <template #top>
           <slot name="title">
@@ -121,7 +121,7 @@
 
 <script setup lang="ts">
 import { QTableProps } from 'quasar'
-import { computed, ref } from 'vue'
+import { computed, ref, PropType } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { DocumentPage, OrganisationPage, RepositoryPage } from '@onto-med/top-api'
 
@@ -138,6 +138,10 @@ const props = defineProps({
   /** The page holding the content if the table. */
   page: Object as () => OrganisationPage | RepositoryPage | DocumentPage,
   columns: Array as () => QTableProps['columns'],
+  rowKey: {
+    type: [String, Function] as PropType<QTableProps['rowKey']>,
+    default: 'id',
+  },
   loading: Boolean,
   /** Whether creating new entries is allowed. A respective button is displayed if true. */
   create: Boolean,

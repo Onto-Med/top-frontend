@@ -1,9 +1,25 @@
 <template>
   <div class="expression-input" :class="{ row: !expand, 'text-primary': flash }">
     <slot name="prepend" />
-    <div v-if="modelValue?.entityId || isEntity">
-      {{ expand ? '&nbsp;'.repeat(indentLevel * indent) : ''
-      }}<!--
+    <restricted-argument-input
+      v-if="argumentRule && argumentRule.kind !== 'expression'"
+      :model-value="modelValue"
+      :argument-rule="argumentRule"
+      :argument-context="argumentContext"
+      :argument-removable="argumentRemovable"
+      :readonly="readonly"
+      :expand="expand"
+      :indent="indent"
+      :indent-level="indentLevel"
+      :organisation-id="organisationId"
+      :repository-id="repositoryId"
+      @update:model-value="$emit('update:modelValue', $event)"
+      @entity-clicked="$emit('entityClicked', $event)"
+    >
+      <template #append><slot name="append" /></template>
+    </restricted-argument-input>
+    <div v-else-if="modelValue?.entityId || isEntity">
+      {{ expand ? '&nbsp;'.repeat(indentLevel * indent) : '' }}<!--
    --><entity-chip
         :entity-id="modelValue.entityId"
         :entity-types="entityTypes"
@@ -55,11 +71,13 @@
           @mouseover="hover = true"
           @mouseleave="hover = false"
         >
-          {{ expand ? '&nbsp;'.repeat(indentLevel * indent) : ''
-          }}<!--
-          --><b v-if="fun" :title="t('rightClickShowDoc')" @click.right="showFunctionDoc()">{{
-            functionTitle
-          }}</b>
+          {{ expand ? '&nbsp;'.repeat(indentLevel * indent) : '' }}<!--
+          --><b
+            v-if="fun"
+            :title="t('rightClickShowDoc')"
+            @click.right.prevent.stop="showFunctionDoc()"
+            >{{ functionTitle }}</b
+          >
           <span v-else>[{{ t('selectThing', { thing: t('function') }) }}]</span>
           <span v-show="argumentCount">(</span>
         </span>
@@ -85,9 +103,8 @@
             @mouseleave="hover = false"
           >
             <span>
-              {{ expand ? '&nbsp;'.repeat((indentLevel + 1) * indent) : '&nbsp;'
-              }}<!--
-              --><b :title="t('rightClickShowDoc')" @click.right="showFunctionDoc()">{{
+              {{ expand ? '&nbsp;'.repeat((indentLevel + 1) * indent) : '&nbsp;' }}<!--
+              --><b :title="t('rightClickShowDoc')" @click.right.prevent.stop="showFunctionDoc()">{{
                 functionTitle
               }}</b
               ><!--
@@ -95,8 +112,8 @@
             </span>
           </span>
           <expression-argument-input
-            v-if="modelValue.arguments"
-            :model-value="modelValue.arguments[index]"
+            v-if="modelValue.arguments || functionRules"
+            :model-value="modelValue.arguments?.[index]"
             :readonly="readonly"
             :expand="expand"
             :indent="indent"
@@ -108,6 +125,11 @@
             :exclude-function-types="excludeFunctionTypes"
             :exclude-functions="excludeFunctions"
             :simple-constants="simpleConstants"
+            :argument-rule="functionRules?.arguments[index]"
+            :argument-context="modelValue.arguments"
+            :argument-removable="
+              functionRules && canRemoveArgument(functionRules, index, modelValue.arguments)
+            "
             @update:model-value="handleArgumentUpdate(index, $event)"
             @entity-clicked="$emit('entityClicked', $event)"
           >
@@ -146,17 +168,25 @@
         >
           <span>{{ expand ? '&nbsp;'.repeat(indentLevel * indent) : '' }})</span>
           <template v-if="postfix">
-            <b :title="t('rightClickShowDoc')" @click.right="showFunctionDoc()">{{
+            <b :title="t('rightClickShowDoc')" @click.right.prevent.stop="showFunctionDoc()">{{
               functionTitle
             }}</b>
           </template>
         </div>
         <slot v-if="postfix || argumentCount" name="append" />
       </div>
+      <div
+        v-if="functionRules && argumentArityError(functionRules, argumentCount)"
+        class="text-negative text-caption"
+      >
+        {{ conceptHelp.errors.arity }}
+      </div>
       <expression-context-menu
         v-if="!readonly"
         :value="fun"
         :enclosable="!!fun"
+        :local-documentation="isConceptRepository"
+        @documentation="showFunctionDoc($event)"
         :include-function-types="includeFunctionTypes"
         :exclude-function-types="excludeFunctionTypes"
         :exclude-functions="excludeFunctions"
@@ -178,14 +208,28 @@ import {
   ExpressionFunction,
   NotationEnum,
   Value,
+  RepositoryType,
 } from '@onto-med/top-api'
 import EntityChip from 'src/components/EntityEditor/EntityChip.vue'
 import ExpressionContextMenu from 'src/components/EntityEditor/Expression/ExpressionContextMenu.vue'
 import ExpressionValueInput from 'src/components/EntityEditor/Expression/ExpressionValueInput.vue'
+import RestrictedArgumentInput from './RestrictedArgumentInput.vue'
 import { useEntityStore } from 'src/stores/entity-store'
 import { storeToRefs } from 'pinia'
 import useNotify from 'src/mixins/useNotify'
 import { env, noDocFunctionTypes } from 'src/config'
+import { useQuasar } from 'quasar'
+import {
+  type ArgumentRule,
+  argumentArityError,
+  getConceptArgumentRules,
+  ruleArgumentCount,
+  canAddArgument,
+  canRemoveArgument,
+  removeArgument,
+} from './conceptArgumentRules'
+import { getConceptFunctionHelp } from './conceptFunctionHelp'
+import ConceptFunctionHelpDialog from './ConceptFunctionHelpDialog.vue'
 
 const props = defineProps({
   modelValue: {
@@ -210,12 +254,16 @@ const props = defineProps({
   excludeFunctionTypes: Array as () => string[],
   excludeFunctions: Array as () => string[],
   simpleConstants: Boolean,
+  argumentRule: Object as () => ArgumentRule,
+  argumentContext: Array as () => Expression[],
+  argumentRemovable: Boolean,
 })
 
 const emit = defineEmits(['update:modelValue', 'entityClicked'])
 
 // eslint-disable-next-line @typescript-eslint/unbound-method
-const { t, te } = useI18n()
+const { t, te, locale } = useI18n()
+const $q = useQuasar()
 const flash = ref(false)
 const isEntity = ref(false)
 const isConstant = ref(false)
@@ -234,16 +282,32 @@ const fun = computed(() => {
     id: props.modelValue.functionId,
     title: t('invalid').toUpperCase(),
     notation: NotationEnum.Prefix,
-  } as ExpressionFunction
+  }
 })
 
-const argumentCount = computed(() => countArguments(props.modelValue, fun.value))
+const isConceptRepository = computed(
+  () =>
+    entityStore.repository?.repositoryType === RepositoryType.ConceptRepository &&
+    (!props.repositoryId || props.repositoryId === entityStore.repository.id) &&
+    (!props.organisationId || props.organisationId === entityStore.repository.organisation?.id),
+)
+const functionRules = computed(() =>
+  isConceptRepository.value ? getConceptArgumentRules(props.modelValue.functionId) : undefined,
+)
+const conceptHelp = computed(() => getConceptFunctionHelp(locale.value))
+const argumentCount = computed(() =>
+  functionRules.value
+    ? ruleArgumentCount(functionRules.value, props.modelValue.arguments)
+    : countArguments(props.modelValue, fun.value),
+)
 
 const showMoreBtn = computed(
   () =>
     !props.readonly &&
     fun.value &&
-    (!fun.value.maxArgumentNumber || argumentCount.value < fun.value.maxArgumentNumber),
+    (functionRules.value
+      ? canAddArgument(functionRules.value, argumentCount.value)
+      : !fun.value.maxArgumentNumber || argumentCount.value < fun.value.maxArgumentNumber),
 )
 
 const baseDocUrl = computed(() => {
@@ -287,6 +351,7 @@ function handleArgumentUpdate(index: number, argument: Expression | undefined | 
   const newModelValue = JSON.parse(JSON.stringify(props.modelValue)) as Expression
   if (!newModelValue.arguments) newModelValue.arguments = []
   if (argument) newModelValue.arguments[index] = argument
+  else if (functionRules.value) removeArgument(functionRules.value, newModelValue.arguments, index)
   else newModelValue.arguments.splice(index, 1)
   emit('update:modelValue', newModelValue)
 }
@@ -312,7 +377,10 @@ function setFunction(fun: ExpressionFunction | undefined) {
     newModelValue.functionId = fun.id
   }
   if (!newModelValue.arguments) newModelValue.arguments = []
-  const count = countArguments(newModelValue, fun)
+  const rules = isConceptRepository.value ? getConceptArgumentRules(fun?.id) : undefined
+  const count = rules
+    ? ruleArgumentCount(rules, newModelValue.arguments)
+    : countArguments(newModelValue, fun)
   newModelValue.arguments.splice(count, newModelValue.arguments.length - count)
   emit('update:modelValue', newModelValue)
   blink()
@@ -362,8 +430,13 @@ function clear(): void {
   emit('update:modelValue', undefined)
 }
 
-function showFunctionDoc() {
-  if (functionDocUrl.value) window.open(functionDocUrl.value, '_blank')
+function showFunctionDoc(selectedFunction: ExpressionFunction | undefined = fun.value) {
+  if (isConceptRepository.value) {
+    $q.dialog({
+      component: ConceptFunctionHelpDialog,
+      componentProps: { selectedFunction },
+    })
+  } else if (functionDocUrl.value) window.open(functionDocUrl.value, '_blank')
 }
 </script>
 

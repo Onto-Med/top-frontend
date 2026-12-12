@@ -258,9 +258,71 @@
     },
     "delete": {
       "confirm": "Do you really want to delete the entity irrevocably? All saved versions and restrictions will also be deleted.",
-      "cascade": "Delete contained entities as well."
+      "cascade": "Include subtree / contained entities"
     },
     "title": "Entity Editor"
+  },
+  "queryExpansion": {
+    "expandedQueries": "Expanded Queries",
+    "contextMenu": "Query Expansion...",
+    "sourceConcept": "Source concept",
+    "profile": "Profile",
+    "relations": "Relations",
+    "defaultCategory": "default",
+    "selectedCategory": "Selected for generation",
+    "inactiveCategory": "Not selected",
+    "dragCategoryToMapping": "Drag this category into a relation mapping.",
+    "source": "source",
+    "target": "target",
+    "sourceCategories": "Source categories",
+    "targetCategories": "Target categories",
+    "noCategories": "No categories available for this profile.",
+    "noRelations": "No relations available for this profile.",
+    "noProfiles": "No query-expansion profiles are available.",
+    "noConfiguredDataSources": "No query-expansion-enabled concept data sources are available.",
+    "noMappings": "Drag a relation here or click a relation to add a mapping. Then drag categories into source/target drop zones.",
+    "dropSourceCategories": "Drop source categories here.",
+    "dropTargetCategories": "Drop target categories here.",
+    "unsupportedMappingCategory": "This category is not listed as supported for this relation side in the selected profile.",
+    "unsupportedMappingTitle": "Continue with unsupported mappings?",
+    "unsupportedMappingMessage": "{count} relation mapping category is not listed as supported by the selected profile. Concept Graphs may ignore it or return lower-quality results. Do you want to continue anyway?|{count} relation mapping categories are not listed as supported by the selected profile. Concept Graphs may ignore them or return lower-quality results. Do you want to continue anyway?",
+    "loadError": "Could not load query-expansion profile metadata.",
+    "dataSourceLoadError": "Could not load query-expansion-enabled data sources.",
+    "apiUnavailable": "Query API is not available in this dialog.",
+    "expanding": "Expanding query...",
+    "expandError": "Query expansion failed.",
+    "discardAndEditSettings": "Discard preview and edit settings",
+    "discardPreviewTitle": "Discard generated preview?",
+    "discardPreviewMessage": "Going back to semantic review or closing this dialog will discard the generated concepts and relations. To use different settings, you will need to generate a new preview.",
+    "stayOnPreview": "Stay on preview",
+    "discardPreviewConfirm": "Discard preview",
+    "steps": {
+      "source": "Source",
+      "semanticReview": "Semantic review",
+      "preview": "Preview"
+    },
+    "placeholder": {
+      "description": "Expand this single concept with Concept Graphs and review semantic suggestions before creating TOP entities.",
+      "partiallyConnected": "Select a query-expansion-enabled concept data source. Only data sources with query-expansion configuration are listed.",
+      "generatedEntities": "Generated entity preview",
+      "generatedEntitiesCaption": "Preview only: these generated SingleConcept and CompositeConcept structures are not saved yet."
+    },
+    "preview": {
+      "singleConcepts": "SingleConcept preview",
+      "compositeConcepts": "CompositeConcept preview",
+      "sourceConcept": "Existing source concept",
+      "categoryConcept": "Concept generated for a selected semantic category.",
+      "relationConcept": "Composite concept generated for a selected semantic relation.",
+      "termTitle": "Title",
+      "termTitleHint": "Other terms are kept as synonyms.",
+      "noSingleConcepts": "Select at least one category to preview generated SingleConcepts.",
+      "noCompositeConcepts": "Select relation source/target categories to preview generated CompositeConcepts.",
+      "savedComposites": "Queries to be saved",
+      "noSelectedComposites": "No queries selected.",
+      "selectConstituents": "Select individual relation targets",
+      "selectionDependencies": "Selecting a query also selects its required concepts. Deselecting a concept deselects query candidates that use it; reselecting it does not restore those candidates.",
+      "includedConcepts": "{count} included concepts | {count} included concept | {count} included concepts"
+    }
   },
   "organisationPage": {
     "description": "The content of the {productName} is structured into organisations. Bundle models into an organisation if you want them to have the same access rights. You can invite other users to your organisations by giving them read, write, or manage rights. All available organisations are listed below. The icons on the left indicate your access rights.",
