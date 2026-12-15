@@ -49,6 +49,7 @@ import { computed, inject, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ConceptPipelineApiKey } from 'boot/axios'
 import useNotify from 'src/mixins/useNotify'
+import { parsePipelineConfiguration } from 'src/utils/pipelineRequest'
 import { Notify, useDialogPluginComponent } from 'quasar'
 
 const { dialogRef, onDialogOK, onDialogCancel } = useDialogPluginComponent()
@@ -105,7 +106,7 @@ function loadConfig(reset: boolean) {
             type: 'warning',
           })
         }
-        jsonConfig.value.jsonString = r.data
+        jsonConfig.value.jsonString = parsePipelineConfiguration(r.data)
         jsonConfig.value.successful = true
       }
       if (props.savedConfig != '' && !reset) {
@@ -113,7 +114,7 @@ function loadConfig(reset: boolean) {
           message: t('conceptCluster.configurationGetSavedWarning'),
           type: 'warning',
         })
-        jsonConfig.value.jsonString = props.savedConfig
+        jsonConfig.value.jsonString = parsePipelineConfiguration(props.savedConfig)
         jsonConfig.value.successful = true
       }
     })
@@ -125,11 +126,13 @@ function loadConfig(reset: boolean) {
 }
 
 function saveConfig() {
-  //ToDo: some sanity check?
-  if (!jsonConfig.value.successful) {
-    jsonConfig.value.jsonString = ''
+  if (!jsonConfig.value.successful) return
+  try {
+    // Persist one representation regardless of the editor's current mode.
+    onDialogOK(JSON.stringify(parsePipelineConfiguration(jsonConfig.value.jsonString)))
+  } catch (e) {
+    renderError(e as Error)
   }
-  onDialogOK(jsonConfig.value.jsonString)
 }
 
 function closeConfig() {

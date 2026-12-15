@@ -4,7 +4,7 @@
       <q-card-section class="row items-center q-gutter-sm">
         <div class="text-h6">
           <q-icon name="smart_toy" />
-          {{ t('documentsForRAG', { numberOfDocs: props.documents?.length }) }}
+          RAG — {{ props.process }}
         </div>
         <q-space />
         <q-btn icon="close" v-close-popup flat round dense @click="dismissedRag=true" />
@@ -13,6 +13,7 @@
       <q-separator />
 
       <q-card-section>
+        <p>Questions address the selected analysis corpus, not the current document listing.</p>
         <q-input
           v-model="ragQuestion"
           outlined
@@ -42,6 +43,7 @@
       </q-card-section>
 
       <q-card-section v-if="ragAdditionalInfoArr != undefined && ragAdditionalInfoArr.length > 0">
+        <p class="text-grey">Citation details unavailable: no verified exact document references in this response.</p>
         <q-table
           :columns="[
             { name: 'ref', label: '#', field: 'ref', align: 'left' },
@@ -57,28 +59,42 @@
 </template>
 
 <script setup lang="ts">
-import { useDialogPluginComponent, useQuasar } from 'quasar'
+import { useDialogPluginComponent } from 'quasar'
 import { useI18n } from 'vue-i18n'
 import { computed, inject, onBeforeUnmount, onMounted, PropType, ref } from 'vue'
-import { RagApiKey, DocumentApiKey } from 'boot/axios'
+import { RagApiKey } from 'boot/axios'
 import useNotify from 'src/mixins/useNotify'
-import { RAGAnswer, RAGFilter } from '@onto-med/top-api'
-import DocumentDetailsDialog from 'components/Documents/DocumentDetailsDialog.vue'
+import { ConceptCluster, DataSource, RAGAnswer } from '@onto-med/top-api'
 
 const ragApi = inject(RagApiKey)
-const documentApi = inject(DocumentApiKey)
 const { t } = useI18n()
-const $q = useQuasar()
 const { dialogRef, onDialogOK } = useDialogPluginComponent()
 
+interface ConceptColor {
+  'background-color'?: string
+  color?: string
+}
+
 const props = defineProps({
-  documents: Array<string>,
   process: String,
   previousResult: Object as PropType<RAGAnswer>,
-  previousQuestion: String
+  previousQuestion: String,
+  dataSource: Object as PropType<DataSource>,
+  selectedConcepts: {
+    type: Array as PropType<number[]>,
+    default: () => [],
+  },
+  conceptColors: {
+    type: Array as PropType<ConceptColor[]>,
+    default: () => [],
+  },
+  concepts: {
+    type: Array as PropType<ConceptCluster[]>,
+    default: () => [],
+  },
 })
 
-const { renderError } = useNotify()
+const { renderError, notify } = useNotify()
 const dismissedRag = ref<boolean>(false)
 const ragQuestion = ref<string>()
 const ragAnswer = ref<string>()
@@ -104,45 +120,17 @@ onBeforeUnmount(() => {
 })
 
 async function poseQuestion() {
-  if (startedQuestioning.value) return
+  if (startedQuestioning.value || !ragApi || !props.process || !ragQuestion.value?.trim()) return
   startedQuestioning.value = true
-
-  if (!ragApi || !props.process) return
-  if (ragQuestion.value === undefined) return
-  if (
-    props.documents === undefined ||
-    (props.documents != undefined && props.documents.length == 0)
-  ) {
-    await ragApi
-      .poseQuestionToRAG(props.process, ragQuestion.value)
-      .then((r) => parseRagAnswer(r.data))
-      .catch((e) => renderError(e))
-      .finally(() => wrapUpQuestioning())
-  } else {
-    const filter = {
-      docIds: props.documents,
-    } as RAGFilter
-    await ragApi
-      .poseQuestionToRAGWithFilter(props.process, ragQuestion.value, filter)
-      .then((r) => parseRagAnswer(r.data))
-      .catch((e) => renderError(e))
-      .finally(() => wrapUpQuestioning())
-  }
+  await ragApi
+    .poseQuestionToRAG(props.process, ragQuestion.value)
+    .then((r) => parseRagAnswer(r.data))
+    .catch((e) => renderError(e))
+    .finally(() => wrapUpQuestioning())
 }
 
-async function showDocument(evt: Event, row: DocumentReference) {
-  if (props.process === undefined) return
-  await documentApi
-    ?.getSingleDocumentById(row.id, props.process, [], [])
-    .then((r) => {
-      $q.dialog({
-        component: DocumentDetailsDialog,
-        componentProps: {
-          document: r.data,
-        },
-      })
-    })
-    .catch((e: Error) => renderError(e))
+function showDocument() {
+  notify('Citation detail is unavailable: the RAG response does not provide a verified exact document reference.', 'warning')
 }
 
 function parseRagAnswer(r: RAGAnswer) {
@@ -150,9 +138,20 @@ function parseRagAnswer(r: RAGAnswer) {
   ragAdditionalInfo.value = r.info
   const arr: DocumentReference[] = []
   if (r.info != undefined) {
-    Object.entries(JSON.parse(r.info)).forEach((entry) => arr.push(
-      { 'name': (entry[1] as DocumentResult).doc_name, 'id': (entry[1] as DocumentResult).doc_id, 'ref': entry[0] }
-    ))
+    Object.entries(JSON.parse(r.info)).forEach((entry) => {
+      const result = entry[1] as DocumentResult
+      arr.push({
+        name: result.doc_name,
+        id: result.doc_id,
+        ref: entry[0],
+        chunkStart: result.chunk_start,
+        chunkEnd: result.chunk_end,
+        documentHighlightStart: result.document_highlight_start,
+        documentHighlightEnd: result.document_highlight_end,
+        retrievedSnippet: result.retrieved_snippet,
+        highlight: result.highlight,
+      })
+    })
   }
   ragAdditionalInfoArr.value = arr
 }
@@ -162,14 +161,26 @@ function wrapUpQuestioning() {
 }
 
 interface DocumentReference {
-  name: string;
-  id: string;
-  ref: string;
+  name: string
+  id: string
+  ref: string
+  chunkStart?: number | null
+  chunkEnd?: number | null
+  documentHighlightStart?: number | null
+  documentHighlightEnd?: number | null
+  retrievedSnippet?: string
+  highlight?: string
 }
 
 interface DocumentResult {
-  doc_id: string;
-  doc_name: string;
+  doc_id: string
+  doc_name: string
+  chunk_start?: number | null
+  chunk_end?: number | null
+  document_highlight_start?: number | null
+  document_highlight_end?: number | null
+  retrieved_snippet?: string
+  highlight?: string
 }
 </script>
 <style scoped lang="scss"></style>

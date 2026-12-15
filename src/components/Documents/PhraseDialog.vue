@@ -25,6 +25,7 @@
 import {computed, onBeforeUnmount, onMounted, ref} from 'vue'
 import { ConceptGraphNodes } from '@onto-med/top-api'
 import { useDialogPluginComponent } from 'quasar'
+import { comparePhrasesByDocumentCount } from 'src/utils/phraseOrdering'
 const { dialogRef, onDialogOK } = useDialogPluginComponent()
 
 const props = defineProps({
@@ -56,11 +57,7 @@ onBeforeUnmount(() => {
 
 function initAllPhrases(): void {
   props.phrases
-    ?.toSorted((a, b) => {
-      if (a.documents === undefined) return 1
-      if (b.documents === undefined) return -1
-      return b.documents.length - a.documents.length
-    })
+    ?.toSorted(comparePhrasesByDocumentCount)
     .forEach((phrase) => {
       selectedPhrases.value.push(phrase)
     })

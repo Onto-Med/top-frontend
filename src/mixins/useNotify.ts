@@ -1,6 +1,6 @@
 import { Notify } from 'quasar'
 import { AxiosError } from 'axios'
-import { ErrorResponse } from '@onto-med/top-api'
+import { errorMessage } from 'src/utils/errorMessage'
 
 export default function (this: void) {
   const notify = (msg: string, type?: string): void => {
@@ -27,13 +27,7 @@ export default function (this: void) {
 
     renderError: (e?: AxiosError | Error): void => {
       if (!e) return
-      let message = e.message
-      if (Object.prototype.hasOwnProperty.call(e, 'response')) {
-        const response = (e as AxiosError).response
-        if (response)
-          message = (response.data as ErrorResponse).message || `Status Code: ${response.status}`
-      }
-      notify(message)
+      notify(errorMessage(e))
     },
   }
 }
