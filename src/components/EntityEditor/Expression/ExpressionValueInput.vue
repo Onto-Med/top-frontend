@@ -6,7 +6,7 @@
       :title="t('rightClickShowDoc')"
       @click.right="showConstantDoc(defaultConstant)"
     >
-      {{ constantLabel(defaultConstant) }}
+      <WrappableLabel :text="constantLabel(defaultConstant)" />
     </span>
     <span v-else-if="value">
       {{ isStringValue ? '"' + value.value + '"' : value.value }}
@@ -47,11 +47,11 @@
           :key="constant.id"
           v-close-popup
           clickable
-          class="items-center justify-between text-no-wrap"
+          class="items-center justify-between"
           @click="$emit('update:constantId', constant.id)"
         >
           <q-item-section :title="t('rightClickShowDoc')" @click.right="showConstantDoc(constant)">
-            {{ constantLabel(constant) }}
+            <WrappableLabel :text="constantLabel(constant)" />
           </q-item-section>
         </q-item>
       </q-list>
@@ -97,6 +97,7 @@ import { useEntityStore } from 'src/stores/entity-store'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { env } from 'src/config'
+import WrappableLabel from './WrappableLabel.vue'
 
 const props = defineProps({
   value: Object as () => BooleanValue | DateTimeValue | NumberValue | StringValue | undefined,

@@ -50,10 +50,14 @@
                 :title="t('rightClickShowDoc')"
                 @click.right.prevent.stop="showFunctionDoc(fun)"
               >
-                {{ te('functions.' + fun.id) ? t('functions.' + fun.id) : fun.title }}
+                <WrappableLabel
+                  :text="te('functions.' + fun.id) ? t('functions.' + fun.id) : fun.title"
+                />
               </q-item-section>
               <q-item-section v-else>
-                {{ te('functions.' + fun.id) ? t('functions.' + fun.id) : fun.title }}
+                <WrappableLabel
+                  :text="te('functions.' + fun.id) ? t('functions.' + fun.id) : fun.title"
+                />
               </q-item-section>
             </q-item>
           </q-list>
@@ -96,6 +100,7 @@ import useNotify from 'src/mixins/useNotify'
 import { useEntityStore } from 'src/stores/entity-store'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import WrappableLabel from './WrappableLabel.vue'
 
 const props = defineProps({
   value: Object as () => ExpressionFunction,
