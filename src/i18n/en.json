@@ -87,7 +87,24 @@
     "Vals": "Values",
     "Union": "Union",
     "EncAge": "Encounter age",
-    "EncType": "Encounter type"
+    "EncType": "Encounter type",
+    "AllInRefRange": "All values in reference range?",
+    "AllOutOfRefRange": "All values outside reference range?",
+    "AtLeastInRefRange": "At least N values in reference range?",
+    "AtLeastOutOfRefRange": "At least N values outside reference range?",
+    "AtMostInRefRange": "At most N values in reference range?",
+    "AtMostOutOfRefRange": "At most N values outside reference range?",
+    "MaxInRefRange": "Maximum value in reference range?",
+    "MaxOutOfRefRange": "Maximum value outside reference range?",
+    "MinInRefRange": "Minimum value in reference range?",
+    "MinOutOfRefRange": "Minimum value outside reference range?",
+    "Severity": "Maximum severity level",
+    "Severities": "Distinct severity levels"
+  },
+  "constants": {
+    "refBothLimits": "Both reference limits",
+    "refLowerLimit": "Lower reference limit",
+    "refUpperLimit": "Upper reference limit"
   },
   "import": "Import",
   "includeThing": "Include {thing}",
@@ -434,7 +451,8 @@
     "component": "Components",
     "none": "Unspecified functions",
     "set": "Set functions",
-    "textFunction": "Text functions"
+    "textFunction": "Text functions",
+    "ref_range": "Reference range functions"
   },
   "confirmChangeExpressionType": "If you change the expression type, any data already entered will be lost.\nDo you want to continue?",
   "permission": "No permissions|Permission|Permissions",

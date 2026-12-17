@@ -222,5 +222,7 @@ function onSelect(fun: ExpressionFunction) {
 }
 .q-list.row {
   max-width: 300px;
+  // Long catalogue titles and localized words must stay inside their col-4 click target.
+  overflow-wrap: anywhere;
 }
 </style>

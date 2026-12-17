@@ -6,7 +6,7 @@
       :title="t('rightClickShowDoc')"
       @click.right="showConstantDoc(defaultConstant)"
     >
-      {{ defaultConstant.title || defaultConstant.id }}
+      {{ constantLabel(defaultConstant) }}
     </span>
     <span v-else-if="value">
       {{ isStringValue ? '"' + value.value + '"' : value.value }}
@@ -51,7 +51,7 @@
           @click="$emit('update:constantId', constant.id)"
         >
           <q-item-section :title="t('rightClickShowDoc')" @click.right="showConstantDoc(constant)">
-            {{ constant.title || constant.id }}
+            {{ constantLabel(constant) }}
           </q-item-section>
         </q-item>
       </q-list>
@@ -116,7 +116,8 @@ const props = defineProps({
 
 const emit = defineEmits(['update:value', 'update:constantId', 'enclose', 'remove'])
 
-const { t } = useI18n()
+// eslint-disable-next-line @typescript-eslint/unbound-method
+const { t, te } = useI18n()
 const popup = ref(null as unknown as QPopupEdit)
 const entityStore = useEntityStore()
 const constants = ref(undefined as Constant[] | undefined)
@@ -145,6 +146,11 @@ const dataTypeIcon = computed(() => {
   else if (dataType.value === DataType.String) return 'article'
   return 'question_mark'
 })
+
+function constantLabel(constant: Constant): string {
+  const key = 'constants.' + constant.id
+  return te(key) ? t(key) : constant.title || constant.id
+}
 
 function toValue(
   value: string | number | Date | boolean | undefined,

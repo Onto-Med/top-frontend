@@ -87,7 +87,24 @@
     "Vals": "Werte",
     "Union": "Vereinigung",
     "EncAge": "Alter bei Begegnung",
-    "EncType": "Typ der Begegnung"
+    "EncType": "Typ der Begegnung",
+    "AllInRefRange": "Alle Werte im Referenzbereich?",
+    "AllOutOfRefRange": "Alle Werte außerhalb des Referenzbereichs?",
+    "AtLeastInRefRange": "Mindestens N Werte im Referenzbereich?",
+    "AtLeastOutOfRefRange": "Mindestens N Werte außerhalb des Referenzbereichs?",
+    "AtMostInRefRange": "Höchstens N Werte im Referenzbereich?",
+    "AtMostOutOfRefRange": "Höchstens N Werte außerhalb des Referenzbereichs?",
+    "MaxInRefRange": "Maximalwert im Referenzbereich?",
+    "MaxOutOfRefRange": "Maximalwert außerhalb des Referenzbereichs?",
+    "MinInRefRange": "Minimalwert im Referenzbereich?",
+    "MinOutOfRefRange": "Minimalwert außerhalb des Referenzbereichs?",
+    "Severity": "Höchster Schweregrad",
+    "Severities": "Unterschiedliche Schweregrade"
+  },
+  "constants": {
+    "refBothLimits": "Beide Referenzgrenzen",
+    "refLowerLimit": "Untere Referenzgrenze",
+    "refUpperLimit": "Obere Referenzgrenze"
   },
   "import": "Importieren",
   "includeThing": "{thing} einschließen",
@@ -434,7 +451,8 @@
     "encounter": "Begegnungsbezogene Funktionen",
     "none": "Unspezifizierte Funktionen",
     "set": "Mengen-Funtionen",
-    "textFunction": "Text-Funktionen"
+    "textFunction": "Text-Funktionen",
+    "ref_range": "Referenzbereichsfunktionen"
   },
   "confirmChangeExpressionType": "Wenn Sie den Ausdruckstyp ändern, gehen alle bereits eingegebenen Daten verloren.\nMöchten Sie fortfahren?",
   "permission": "Keine Berechtigungen|Berechtigung|Berechtigungen",
