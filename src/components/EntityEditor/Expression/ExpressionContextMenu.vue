@@ -42,7 +42,8 @@
               v-for="fun in functionGroups?.get(functionType.value)"
               :key="fun.id"
               clickable
-              class="col-6 q-pa-none"
+              class="q-pa-none"
+              :class="columns === 2 ? 'col-6' : 'col-4'"
               @click="onSelect(fun)"
             >
               <q-item-section
@@ -84,9 +85,32 @@
       <q-item v-if="value && !changing" clickable @click="showChangeOptions()">
         <q-item-section>{{ t('change') }}</q-item-section>
       </q-item>
-      <q-item v-if="removable" clickable @click="onRemove">
-        <q-item-section>{{ t('remove') }}</q-item-section>
-      </q-item>
+      <div v-if="removable || changing || !value" class="row no-wrap items-center">
+        <q-item v-if="removable" dense clickable class="col" @click="onRemove">
+          <q-item-section>{{ t('remove') }}</q-item-section>
+        </q-item>
+        <q-separator v-if="removable && (changing || !value)" vertical class="q-my-xs" />
+        <div v-if="changing || !value" class="row no-wrap items-center q-ml-auto q-px-md q-my-xs">
+          <span class="text-caption q-mr-sm">{{ t('functionChooser.caption') }}</span>
+          <q-btn-toggle
+            v-model="columns"
+            dense
+            unelevated
+            toggle-color="primary"
+            role="group"
+            :aria-label="t('functionChooser.columns')"
+            :options="
+              [2, 3].map((count) => ({
+                value: count,
+                label: String(count),
+                attrs: {
+                  'aria-label': t('functionChooser.columnCount', { count }),
+                },
+              }))
+            "
+          />
+        </div>
+      </div>
     </q-list>
   </q-menu>
 </template>
@@ -126,6 +150,7 @@ const { renderError } = useNotify()
 const { functions } = storeToRefs(entityStore)
 const menu = ref<QMenu>()
 const filter = ref<string[] | undefined>(undefined)
+const columns = ref<2 | 3>(3)
 const functionTypes = computed(() => {
   return functions.value
     ?.map((f) => f.type)
@@ -228,7 +253,7 @@ function onSelect(fun: ExpressionFunction) {
   max-height: 300px;
 }
 .q-list.row {
-  // Long catalogue titles and localized words must stay inside their col-6 click target.
+  // Long catalogue titles and localized words must stay inside their column's click target.
   overflow-wrap: anywhere;
 }
 </style>

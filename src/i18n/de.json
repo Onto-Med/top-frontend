@@ -101,6 +101,11 @@
     "Severity": "Schweregrad",
     "Severities": "Schweregrade"
   },
+  "functionChooser": {
+    "caption": "Spalten",
+    "columns": "Funktionsspalten",
+    "columnCount": "{count} Spalten"
+  },
   "constants": {
     "refBothLimits": "RefBeideGrenzen",
     "refLowerLimit": "RefUntergrenze",

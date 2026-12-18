@@ -101,6 +101,11 @@
     "Severity": "Severity",
     "Severities": "Severities"
   },
+  "functionChooser": {
+    "caption": "Columns",
+    "columns": "Function columns",
+    "columnCount": "{count} columns"
+  },
   "constants": {
     "refBothLimits": "RefBothLimits",
     "refLowerLimit": "RefLowerLimit",
