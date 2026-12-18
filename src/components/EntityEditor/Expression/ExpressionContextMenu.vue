@@ -42,7 +42,7 @@
               v-for="fun in functionGroups?.get(functionType.value)"
               :key="fun.id"
               clickable
-              class="col-4 q-pa-none"
+              class="col-6 q-pa-none"
               @click="onSelect(fun)"
             >
               <q-item-section
@@ -223,11 +223,12 @@ function onSelect(fun: ExpressionFunction) {
 
 <style lang="scss" scoped>
 .scroll {
+  width: 480px;
+  max-width: calc(100vw - 32px);
   max-height: 300px;
 }
 .q-list.row {
-  max-width: 300px;
-  // Long catalogue titles and localized words must stay inside their col-4 click target.
+  // Long catalogue titles and localized words must stay inside their col-6 click target.
   overflow-wrap: anywhere;
 }
 </style>

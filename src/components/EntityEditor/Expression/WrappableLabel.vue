@@ -1,7 +1,8 @@
 <template>
-  <template v-for="(part, index) in parts" :key="index"
-    >{{ part }}<wbr v-if="index < parts.length - 1"
-  /></template>
+  <span
+    ><template v-for="(part, index) in parts" :key="index"
+      >{{ part }}<wbr v-if="index < parts.length - 1" /></template
+  ></span>
 </template>
 
 <script setup lang="ts">
