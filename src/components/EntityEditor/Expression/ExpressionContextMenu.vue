@@ -42,7 +42,8 @@
               v-for="fun in functionGroups?.get(functionType.value)"
               :key="fun.id"
               clickable
-              class="col-4 q-pa-none"
+              class="q-pa-none"
+              :class="columns === 2 ? 'col-6' : 'col-4'"
               @click="onSelect(fun)"
             >
               <q-item-section
@@ -50,10 +51,14 @@
                 :title="t('rightClickShowDoc')"
                 @click.right.prevent.stop="showFunctionDoc(fun)"
               >
-                {{ te('functions.' + fun.id) ? t('functions.' + fun.id) : fun.title }}
+                <WrappableLabel
+                  :text="te('functions.' + fun.id) ? t('functions.' + fun.id) : fun.title"
+                />
               </q-item-section>
               <q-item-section v-else>
-                {{ te('functions.' + fun.id) ? t('functions.' + fun.id) : fun.title }}
+                <WrappableLabel
+                  :text="te('functions.' + fun.id) ? t('functions.' + fun.id) : fun.title"
+                />
               </q-item-section>
             </q-item>
           </q-list>
@@ -80,9 +85,32 @@
       <q-item v-if="value && !changing" clickable @click="showChangeOptions()">
         <q-item-section>{{ t('change') }}</q-item-section>
       </q-item>
-      <q-item v-if="removable" clickable @click="onRemove">
-        <q-item-section>{{ t('remove') }}</q-item-section>
-      </q-item>
+      <div v-if="removable || changing || !value" class="row no-wrap items-center">
+        <q-item v-if="removable" dense clickable class="col" @click="onRemove">
+          <q-item-section>{{ t('remove') }}</q-item-section>
+        </q-item>
+        <q-separator v-if="removable && (changing || !value)" vertical class="q-my-xs" />
+        <div v-if="changing || !value" class="row no-wrap items-center q-ml-auto q-px-md q-my-xs">
+          <span class="text-caption q-mr-sm">{{ t('functionChooser.caption') }}</span>
+          <q-btn-toggle
+            v-model="columns"
+            dense
+            unelevated
+            toggle-color="primary"
+            role="group"
+            :aria-label="t('functionChooser.columns')"
+            :options="
+              [2, 3].map((count) => ({
+                value: count,
+                label: String(count),
+                attrs: {
+                  'aria-label': t('functionChooser.columnCount', { count }),
+                },
+              }))
+            "
+          />
+        </div>
+      </div>
     </q-list>
   </q-menu>
 </template>
@@ -96,6 +124,7 @@ import useNotify from 'src/mixins/useNotify'
 import { useEntityStore } from 'src/stores/entity-store'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import WrappableLabel from './WrappableLabel.vue'
 
 const props = defineProps({
   value: Object as () => ExpressionFunction,
@@ -121,6 +150,7 @@ const { renderError } = useNotify()
 const { functions } = storeToRefs(entityStore)
 const menu = ref<QMenu>()
 const filter = ref<string[] | undefined>(undefined)
+const columns = ref<2 | 3>(3)
 const functionTypes = computed(() => {
   return functions.value
     ?.map((f) => f.type)
@@ -218,9 +248,12 @@ function onSelect(fun: ExpressionFunction) {
 
 <style lang="scss" scoped>
 .scroll {
+  width: 480px;
+  max-width: calc(100vw - 32px);
   max-height: 300px;
 }
 .q-list.row {
-  max-width: 300px;
+  // Long catalogue titles and localized words must stay inside their column's click target.
+  overflow-wrap: anywhere;
 }
 </style>

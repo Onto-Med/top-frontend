@@ -87,7 +87,29 @@
     "Vals": "Werte",
     "Union": "Vereinigung",
     "EncAge": "Alter bei Begegnung",
-    "EncType": "Typ der Begegnung"
+    "EncType": "Typ der Begegnung",
+    "AllInRefRange": "AlleInRefBereich",
+    "AllOutOfRefRange": "AlleAusserRefBereich",
+    "AtLeastInRefRange": "MindestensInRefBereich",
+    "AtLeastOutOfRefRange": "MindestensAusserRefBereich",
+    "AtMostInRefRange": "HoechstensInRefBereich",
+    "AtMostOutOfRefRange": "HoechstensAusserRefBereich",
+    "MaxInRefRange": "MaxInRefBereich",
+    "MaxOutOfRefRange": "MaxAusserRefBereich",
+    "MinInRefRange": "MinInRefBereich",
+    "MinOutOfRefRange": "MinAusserRefBereich",
+    "Severity": "Schweregrad",
+    "Severities": "Schweregrade"
+  },
+  "functionChooser": {
+    "caption": "Spalten",
+    "columns": "Funktionsspalten",
+    "columnCount": "{count} Spalten"
+  },
+  "constants": {
+    "refBothLimits": "RefBeideGrenzen",
+    "refLowerLimit": "RefUntergrenze",
+    "refUpperLimit": "RefObergrenze"
   },
   "import": "Importieren",
   "includeThing": "{thing} einschließen",
@@ -434,7 +456,8 @@
     "encounter": "Begegnungsbezogene Funktionen",
     "none": "Unspezifizierte Funktionen",
     "set": "Mengen-Funtionen",
-    "textFunction": "Text-Funktionen"
+    "textFunction": "Text-Funktionen",
+    "ref_range": "Referenzbereichsfunktionen"
   },
   "confirmChangeExpressionType": "Wenn Sie den Ausdruckstyp ändern, gehen alle bereits eingegebenen Daten verloren.\nMöchten Sie fortfahren?",
   "permission": "Keine Berechtigungen|Berechtigung|Berechtigungen",
@@ -624,6 +647,12 @@
   "fileToDisplay": "Anzuzeigende Datei|Anzuzeigende Dateien",
   "definition": "Definition|Definitionen",
   "conceptCluster": {
+    "createSeparateRun": "Separaten Analyselauf erstellen",
+    "separateRunHelp": "Der bestehende Prozess bleibt erhalten. Ergebnisse werden unter einem neuen Namen generiert.",
+    "manualStartHelp": "Es startet nichts automatisch. Klicken Sie auf „{start}“, um die Pipeline zu starten.",
+    "newRunName": "Name des neuen Analyselaufs",
+    "uniqueRunNameHint": "Geben Sie einen eindeutigen Namen für den neuen Analyselauf ein.",
+    "selectedRun": "Ausgewählter Analyselauf: {name}",
     "noApiAccessible": "Die Concept Graphs API scheint nicht erreichbar zu sein. Entweder wurde sie nicht aktiviert, oder es gibt Fehler in der Konfiguration.",
     "unfinishedSteps": "Unvollendete Schritte",
     "noConceptsAvailable": "Derzeit liegen keine Konzepte vor. Möglicherweise müssen sie zunächst aus einem Textkorpus generiert werden. Bitte nutzen Sie die Schaltfläche oben, um den Generierungsprozess zu starten.",

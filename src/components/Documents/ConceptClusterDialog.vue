@@ -14,9 +14,26 @@
 
       <q-card-section>
         <div>{{ dataSource.id }} / {{ selectedIndex }}</div>
-        <q-toggle v-if="props.processId && !createdProcess" v-model="createNew" :disable="busy" label="Create a new process instead" />
-        <q-input v-if="createNew && !createdProcess" v-model="newProcessName" :disable="busy" label="New process name" hint="Explicit unique name; existing processes are never overwritten." />
-        <div v-else>Process: {{ processId }}</div>
+        <q-toggle
+          v-if="props.processId && !createdProcess"
+          v-model="createNew"
+          :disable="busy"
+          :label="t('conceptCluster.createSeparateRun')"
+        />
+        <div v-if="props.processId && !createdProcess" class="text-caption">
+          {{ t('conceptCluster.separateRunHelp') }}
+        </div>
+        <div v-if="!createdProcess" class="text-caption">
+          {{ t('conceptCluster.manualStartHelp', { start: t('startThing', { thing: t('pipeline') }) }) }}
+        </div>
+        <q-input
+          v-if="createNew && !createdProcess"
+          v-model="newProcessName"
+          :disable="busy"
+          :label="t('conceptCluster.newRunName')"
+          :hint="t('conceptCluster.uniqueRunNameHint')"
+        />
+        <div v-else>{{ t('conceptCluster.selectedRun', { name: processId }) }}</div>
         <div v-if="selectionError" class="text-negative">{{ selectionError }}</div>
       </q-card-section>
       <q-card-section class="q-pa-none" :class="{ 'disabled': busy }">
