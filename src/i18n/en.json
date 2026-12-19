@@ -647,6 +647,12 @@
   "fileToDisplay": "File to display|Files to display",
   "definition": "Definition|Definitions",
   "conceptCluster": {
+    "createSeparateRun": "Create a separate analysis run",
+    "separateRunHelp": "Keep the existing process and generate results under a new name.",
+    "manualStartHelp": "Nothing starts automatically. Click “{start}” to start the pipeline.",
+    "newRunName": "New analysis run name",
+    "uniqueRunNameHint": "Enter a unique name for the new analysis run.",
+    "selectedRun": "Selected analysis run: {name}",
     "noApiAccessible": "The Concept Graphs API does not appear to be accessible. Either it has not been activated, or there are errors in the configuration.",
     "unfinishedSteps": "Unfinished steps",
     "noConceptsAvailable": "No concepts are currently available. They may need to be generated from a text corpus first. Please use the button above to start the generation process.",

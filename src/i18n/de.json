@@ -647,6 +647,12 @@
   "fileToDisplay": "Anzuzeigende Datei|Anzuzeigende Dateien",
   "definition": "Definition|Definitionen",
   "conceptCluster": {
+    "createSeparateRun": "Separaten Analyselauf erstellen",
+    "separateRunHelp": "Der bestehende Prozess bleibt erhalten. Ergebnisse werden unter einem neuen Namen generiert.",
+    "manualStartHelp": "Es startet nichts automatisch. Klicken Sie auf „{start}“, um die Pipeline zu starten.",
+    "newRunName": "Name des neuen Analyselaufs",
+    "uniqueRunNameHint": "Geben Sie einen eindeutigen Namen für den neuen Analyselauf ein.",
+    "selectedRun": "Ausgewählter Analyselauf: {name}",
     "noApiAccessible": "Die Concept Graphs API scheint nicht erreichbar zu sein. Entweder wurde sie nicht aktiviert, oder es gibt Fehler in der Konfiguration.",
     "unfinishedSteps": "Unvollendete Schritte",
     "noConceptsAvailable": "Derzeit liegen keine Konzepte vor. Möglicherweise müssen sie zunächst aus einem Textkorpus generiert werden. Bitte nutzen Sie die Schaltfläche oben, um den Generierungsprozess zu starten.",
