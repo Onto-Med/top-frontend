@@ -742,6 +742,15 @@
   "useRag": "KI",
   "question": "Frage",
   "questioning": "Befragung",
+  "rag": {
+    "capturedScope": "Fragen verwenden die {count} passenden Dokumente, die beim Öffnen dieses Dialogs erfasst wurden, soweit sie in der ausgewählten Analyse verfügbar sind. Spätere Filteränderungen ändern diesen Umfang nicht.",
+    "exactScopeUnsupported": "Eingeschränkte Befragung ist nicht verfügbar: Die ausgewählte Analyse muss aktiv sein und einen exakten Dokumentumfang unterstützen.",
+    "noSources": "Im erfassten Dokumentumfang wurden keine verwendbaren Quellpassagen gefunden.",
+    "incompatibleResponse": "Die RAG-Antwort ist mit dem erfassten Dokumentumfang nicht kompatibel und kann nicht angezeigt werden.",
+    "sourceUnavailable": "Diese Quelle ist für die exakte Dokumentnavigation nicht verfügbar.",
+    "passage": "Abgerufene Passage",
+    "source": "Quelle"
+  },
   "ragInitNotSupportedTitle": "Nicht unterstützt!",
   "ragInitNotSupported": "Die RAG-Komponente ist entweder nicht aktiviert oder für diese bestimmte Datenquelle nicht verfügbar. Bitte wenden Sie sich an Ihren Administrator, um sie zu aktivieren.",
   "selectImportExport": "Bitte wählen Sie aus, ob Sie {thing} in dieses Repositorium importieren oder alle darin enthaltenen {thing} exportieren möchten. Anschließend können Sie die exportierte Datei verwenden, um Ihre {thing} in ein anderes System zu importieren.",

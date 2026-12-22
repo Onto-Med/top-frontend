@@ -1,34 +1,29 @@
 <template>
-  <q-dialog ref="dialogRef">
+  <q-dialog ref="dialogRef" @before-hide="finishDialog" @hide="onDialogHide">
     <q-card class="content" style="min-width: 600px; max-width: min-content">
       <q-card-section class="row items-center q-gutter-sm">
         <div class="text-h6">
           <q-icon name="smart_toy" />
-          RAG — {{ props.process }}
+          RAG — {{ process }}
         </div>
         <q-space />
-        <q-btn icon="close" v-close-popup flat round dense @click="dismissedRag=true" />
+        <q-btn v-close-popup icon="close" flat round dense />
       </q-card-section>
-
       <q-separator />
-
       <q-card-section>
-        <p>Questions address the selected analysis corpus, not the current document listing.</p>
+        <p>{{ t('rag.capturedScope', { count: frozenReferences.length }) }}</p>
         <q-input
           v-model="ragQuestion"
           outlined
           autofocus
+          :disable="startedQuestioning"
           :label="t('question')"
           @keyup.enter="poseQuestion()"
         >
           <template #after>
             <q-btn
               v-if="!startedQuestioning"
-              round
-              dense
-              flat
-              icon="send"
-              color="primary"
+              round dense flat icon="send" color="primary"
               :disable="!ragApi || startedQuestioning"
               :title="t('startThing', { thing: t('questioning') })"
               @click="poseQuestion()"
@@ -37,150 +32,184 @@
           </template>
         </q-input>
       </q-card-section>
-
-      <q-card-section>
-        {{ ragAnswer }}
+      <q-card-section v-if="result">
+        <p v-if="result.retrievalOutcome === RetrievalOutcomeEnum.NoSources" class="text-grey">
+          {{ t('rag.noSources') }}
+        </p>
+        {{ result.answer }}
       </q-card-section>
-
-      <q-card-section v-if="ragAdditionalInfoArr != undefined && ragAdditionalInfoArr.length > 0">
-        <p class="text-grey">Citation details unavailable: no verified exact document references in this response.</p>
+      <q-card-section v-if="result?.citations.length">
         <q-table
+          :key="answerGeneration"
+          row-key="id"
+          wrap-cells
           :columns="[
-            { name: 'ref', label: '#', field: 'ref', align: 'left' },
-            { name: 'name', label: documentNameStr, field: 'name', align: 'left' },
-            { name: 'id', label: documentIdStr, field: 'id', align: 'left' },
+            { name: 'marker', label: '#', field: (row: RAGCitation) => row.marker ?? '', align: 'left' },
+            { name: 'name', label: t('document') + ' ' + t('name'), field: (row: RAGCitation) => citationDocumentLabel(row, t('rag.source')), align: 'left' },
+            { name: 'snippet', label: '', field: 'snippet', align: 'left' },
           ]"
-          :rows="ragAdditionalInfoArr"
+          :rows="result.citations"
           @row-click="showDocument"
-        />
+        >
+          <template #body-cell-name="cell">
+            <q-td :props="cell" class="citation-text">{{ cell.value }}</q-td>
+          </template>
+          <template #body-cell-snippet="cell">
+            <q-td :props="cell" class="citation-passage" @click.stop>
+              <q-expansion-item v-if="cell.row.snippet" dense :label="t('rag.passage')">
+                <div class="citation-text q-pa-sm">{{ cell.row.snippet }}</div>
+              </q-expansion-item>
+            </q-td>
+          </template>
+        </q-table>
       </q-card-section>
     </q-card>
   </q-dialog>
 </template>
 
 <script setup lang="ts">
-import { useDialogPluginComponent } from 'quasar'
+import { useDialogPluginComponent, useQuasar } from 'quasar'
 import { useI18n } from 'vue-i18n'
-import { computed, inject, onBeforeUnmount, onMounted, PropType, ref } from 'vue'
+import { inject, onBeforeUnmount, ref } from 'vue'
 import { RagApiKey } from 'boot/axios'
 import useNotify from 'src/mixins/useNotify'
-import { ConceptCluster, DataSource, RAGAnswer } from '@onto-med/top-api'
-
-const ragApi = inject(RagApiKey)
-const { t } = useI18n()
-const { dialogRef, onDialogOK } = useDialogPluginComponent()
+import {
+  RAGScope, RetrievalOutcomeEnum,
+  type ConceptCluster, type DataSource, type Document, type DocumentReference,
+  type RAGAnswer, type RAGCitation,
+} from '@onto-med/top-api'
+import DocumentDetailsDialog from 'components/Documents/DocumentDetailsDialog.vue'
+import { canHighlightDocument, type VerifiedAnalysis } from 'src/utils/analysisSelection'
+import { citationDocumentLabel, isDocumentRagAnswer } from 'src/utils/ragProvenance'
 
 interface ConceptColor {
   'background-color'?: string
   color?: string
 }
 
-const props = defineProps({
-  process: String,
-  previousResult: Object as PropType<RAGAnswer>,
-  previousQuestion: String,
-  dataSource: Object as PropType<DataSource>,
-  selectedConcepts: {
-    type: Array as PropType<number[]>,
-    default: () => [],
-  },
-  conceptColors: {
-    type: Array as PropType<ConceptColor[]>,
-    default: () => [],
-  },
-  concepts: {
-    type: Array as PropType<ConceptCluster[]>,
-    default: () => [],
-  },
-})
-
+const props = defineProps<{
+  process: string
+  documentReferences: DocumentReference[]
+  previousResult?: RAGAnswer
+  previousQuestion?: string
+  dataSource: DataSource
+  selectedIndex: string
+  selectedAnalysis: VerifiedAnalysis
+  selectedConcepts: number[]
+  conceptColors: ConceptColor[]
+  concepts: ConceptCluster[]
+}>()
+const emit = defineEmits([...useDialogPluginComponent.emits])
+const ragApi = inject(RagApiKey)
+const { t } = useI18n()
+const $q = useQuasar()
+const { dialogRef, onDialogHide } = useDialogPluginComponent()
 const { renderError, notify } = useNotify()
-const dismissedRag = ref<boolean>(false)
-const ragQuestion = ref<string>()
-const ragAnswer = ref<string>()
-const ragAdditionalInfo = ref<string>()
-const ragAdditionalInfoArr = ref<DocumentReference[]>()
-const startedQuestioning = ref<boolean>(false)
-const documentNameStr = computed(() => t('document') + " " + t('name'))
-const documentIdStr = computed(() => t('document') + " Id")
 
-onMounted(() => {
-  ragQuestion.value = props.previousQuestion
-  if (props.previousResult === undefined) return
-  parseRagAnswer(props.previousResult)
-})
+// Own copies: later changes to a caller's arrays/props must never rescope this dialog.
+const process = props.process
+const frozenReferences = props.documentReferences.map((reference) => ({ ...reference }))
+const dataSource = { ...props.dataSource }
+const selectedIndex = props.selectedIndex
+const selectedAnalysis = { ...props.selectedAnalysis, binding: { ...props.selectedAnalysis.binding } }
+const selectedConcepts = [...props.selectedConcepts]
+const conceptColors = props.conceptColors.map((color) => ({ ...color }))
+const concepts = props.concepts.map((concept) => ({ ...concept }))
+const ragQuestion = ref(props.previousQuestion)
+const result = ref<RAGAnswer>()
+// Citation IDs are response-local: remount expansions for each accepted answer.
+const answerGeneration = ref(0)
+const answeredQuestion = ref<string>()
+const startedQuestioning = ref(false)
+let live = true
+let requestVersion = 0
+let citationDialog: ReturnType<typeof $q.dialog> | undefined
 
-onBeforeUnmount(() => {
-  if (!dismissedRag.value) {
-    onDialogOK({
-      answer: { answer: ragAnswer.value, info: ragAdditionalInfo.value } as RAGAnswer,
-      question: ragQuestion.value
-    })
-  } else { onDialogOK(undefined) }
-})
+if (props.previousResult && isDocumentRagAnswer(props.previousResult, frozenReferences)) {
+  result.value = props.previousResult
+  answeredQuestion.value = props.previousQuestion
+}
+
+function invalidateRequest() {
+  live = false
+  ++requestVersion
+  citationDialog?.hide()
+  citationDialog = undefined
+}
+
+function finishDialog() {
+  if (!live) return
+  invalidateRequest()
+  // Emit the completed question/answer pair, never a pending or subsequently edited question.
+  emit('ok', result.value ? { answer: result.value, question: answeredQuestion.value } : undefined)
+}
+
+onBeforeUnmount(invalidateRequest)
 
 async function poseQuestion() {
-  if (startedQuestioning.value || !ragApi || !props.process || !ragQuestion.value?.trim()) return
+  if (!live || startedQuestioning.value || !ragApi || !ragQuestion.value?.trim()) return
+  const question = ragQuestion.value
+  const request = ++requestVersion
+  const current = () => live && request === requestVersion
   startedQuestioning.value = true
-  await ragApi
-    .poseQuestionToRAG(props.process, ragQuestion.value)
-    .then((r) => parseRagAnswer(r.data))
-    .catch((e) => renderError(e))
-    .finally(() => wrapUpQuestioning())
-}
-
-function showDocument() {
-  notify('Citation detail is unavailable: the RAG response does not provide a verified exact document reference.', 'warning')
-}
-
-function parseRagAnswer(r: RAGAnswer) {
-  ragAnswer.value = r.answer
-  ragAdditionalInfo.value = r.info
-  const arr: DocumentReference[] = []
-  if (r.info != undefined) {
-    Object.entries(JSON.parse(r.info)).forEach((entry) => {
-      const result = entry[1] as DocumentResult
-      arr.push({
-        name: result.doc_name,
-        id: result.doc_id,
-        ref: entry[0],
-        chunkStart: result.chunk_start,
-        chunkEnd: result.chunk_end,
-        documentHighlightStart: result.document_highlight_start,
-        documentHighlightEnd: result.document_highlight_end,
-        retrievedSnippet: result.retrieved_snippet,
-        highlight: result.highlight,
-      })
+  try {
+    const response = await ragApi.poseQuestionToRAGWithFilter(process, question, {
+      scope: RAGScope.Documents,
+      documentReferences: frozenReferences.map((reference) => ({ ...reference })),
     })
+    if (!current()) return
+    if (!isDocumentRagAnswer(response.data, frozenReferences))
+      throw new Error(t('rag.incompatibleResponse'))
+    result.value = response.data
+    ++answerGeneration.value
+    answeredQuestion.value = question
+  } catch (error) {
+    if (current()) renderError(error instanceof Error ? error : new Error(t('rag.incompatibleResponse')))
+  } finally {
+    if (current()) startedQuestioning.value = false
   }
-  ragAdditionalInfoArr.value = arr
 }
 
-function wrapUpQuestioning() {
-  startedQuestioning.value = false
-}
-
-interface DocumentReference {
-  name: string
-  id: string
-  ref: string
-  chunkStart?: number | null
-  chunkEnd?: number | null
-  documentHighlightStart?: number | null
-  documentHighlightEnd?: number | null
-  retrievedSnippet?: string
-  highlight?: string
-}
-
-interface DocumentResult {
-  doc_id: string
-  doc_name: string
-  chunk_start?: number | null
-  chunk_end?: number | null
-  document_highlight_start?: number | null
-  document_highlight_end?: number | null
-  retrieved_snippet?: string
-  highlight?: string
+function showDocument(_event: Event, citation: RAGCitation) {
+  if (!live) return
+  // Recheck the row at this boundary; never construct identity from the UI selection.
+  if (!isDocumentRagAnswer({
+    answer: '', scope: RAGScope.Documents, retrievalOutcome: RetrievalOutcomeEnum.SourcesFound,
+    citations: [citation],
+  }, frozenReferences) || !citation.reference) {
+    notify(t('rag.sourceUnavailable'), 'warning')
+    return
+  }
+  const reference = { ...citation.reference }
+  const document: Document = {
+    id: reference.documentId, name: citationDocumentLabel(citation, t('rag.source')), reference,
+  }
+  citationDialog?.hide()
+  const dialog = $q.dialog({
+    component: DocumentDetailsDialog,
+    componentProps: {
+      document, availableDocuments: [document], dataSource, selectedIndex, selectedAnalysis,
+      selectedConcepts: canHighlightDocument(selectedAnalysis, dataSource.id, selectedIndex, reference)
+        ? [...selectedConcepts] : [],
+      conceptColors, concepts,
+      ragReference: { ref: citation.marker ?? citation.id, retrievedSnippet: citation.snippet },
+    },
+  })
+  citationDialog = dialog
+  dialog.onDismiss(() => {
+    if (citationDialog === dialog) citationDialog = undefined
+  })
 }
 </script>
-<style scoped lang="scss"></style>
+
+<style scoped>
+.citation-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.citation-passage {
+  width: 240px;
+  max-width: 240px;
+}
+</style>

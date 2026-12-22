@@ -269,6 +269,7 @@ import {
   DocumentGatheringMode,
   DocumentImport,
   DocumentPage,
+  DocumentReference,
   PipelineResponseStatus,
   Query,
   RAGAnswer,
@@ -489,6 +490,24 @@ const ragColorInactive = '#C91400'
 const ragColor = ref<string>(ragColorInactive)
 const ragResult = ref<RAGAnswer>()
 const ragQuestion = ref<string>()
+const effectiveDocumentName = ref<string>()
+let ragScopeVersion = 0
+let ragOpening = false
+let ragCacheKey: string | undefined
+
+function invalidateRagScope() {
+  ++ragScopeVersion
+  ragCacheKey = undefined
+  ragResult.value = undefined
+  ragQuestion.value = undefined
+}
+
+// Synchronous, monotonic invalidation also catches a changed-and-restored (ABA) scope.
+watch([() => props.dataSource, () => props.selectedIndex, () => props.selectedAnalysis,
+  () => props.query, () => props.documentFilter, selectedConcepts,
+  () => selectedConcepts.value.map((index) => concepts.value[index]?.id),
+  conceptMode, mostImportantNodes, effectiveDocumentName], invalidateRagScope,
+{ deep: true, flush: 'sync' })
 
 onMounted(() => {
   void entityStore.loadUser().then(loadContent)
@@ -505,6 +524,7 @@ let detailsDialog: ReturnType<typeof $q.dialog> | undefined
 let ragDialog: ReturnType<typeof $q.dialog> | undefined
 let pipelineDialog: ReturnType<typeof $q.dialog> | undefined
 onBeforeUnmount(() => {
+  invalidateRagScope()
   ++selectionVersion
   ++conceptRequest
   ++navigationRequest
@@ -516,6 +536,7 @@ onBeforeUnmount(() => {
 })
 
 async function loadContent() {
+  invalidateRagScope()
   const selection = ++selectionVersion
   conceptGraphApiAccessible.value = false
   pipelineDialog?.hide()
@@ -682,6 +703,7 @@ async function reloadDocuments(name?: string, page = 1) {
     return
   }
   documentsLoading.value = true
+  effectiveDocumentName.value = name
   return documentApi
     .getDocuments(...documentRequestArguments(props.dataSource.id, props.selectedIndex, name, page))
     .then((r) => {
@@ -803,49 +825,77 @@ function routeToDocumentQuery() {
 
 async function poseQuestionToRag() {
   const process = selectedProcessId.value
+  if (ragOpening || !migrationActionsAvailable.value || !process || !ragApi || !documentApi ||
+      !props.dataSource || !props.selectedIndex || !props.selectedAnalysis) return
+  ragOpening = true
   const selection = selectionVersion
-  if (!migrationActionsAvailable.value || !process || !ragApi) return
-  await checkPipeline(process)
-  const status = await ragApi.getStatusOfRAG(process)
-  if (selection !== selectionVersion) return
-  ragColor.value = status.data.active ? 'green' : ragColorInactive
-  if (!status.data.active) {
-    $q.dialog({
-      title: t('ragInitNotSupportedTitle'),
-      message: t('ragInitNotSupported'),
-      persistent: true,
-    })
-    return
-  }
-  const dialog = $q.dialog({
-    component: RAGQuestionDialog,
-    componentProps: {
-      // Bare listing IDs cannot safely scope the RAG corpus.
-      process,
-      previousResult: ragResult.value,
-      previousQuestion: ragQuestion.value,
-      dataSource: props.dataSource,
-      selectedConcepts: selectedConcepts.value,
-      conceptColors: conceptColors,
-      concepts: concepts.value,
-    },
-  }).onOk((payload) => {
-    if (selection !== selectionVersion) return
-    if (payload != undefined) {
-      ragResult.value = {
-        info: payload.answer != undefined ? payload.answer.info : undefined,
-        answer: payload.answer != undefined ? payload.answer.answer : '',
-      }
-      ragQuestion.value = payload.question
-    } else {
+  const scopeVersion = ragScopeVersion
+  const current = () => selection === selectionVersion && scopeVersion === ragScopeVersion
+  try {
+    const dataSource = { ...props.dataSource }
+    const selectedIndex = props.selectedIndex
+    const selectedAnalysis = { ...props.selectedAnalysis, binding: { ...props.selectedAnalysis.binding } }
+    const frozenConcepts = concepts.value.map((concept) => ({ ...concept }))
+    const frozenSelection = [...selectedConcepts.value]
+    const frozenColors = conceptColors.map((color) => ({ ...color }))
+    const args = documentRequestArguments(dataSource.id, selectedIndex, effectiveDocumentName.value, 1)
+    args[4] = args[4] ? [...args[4]] : undefined
+    args[6] = args[6] ? [...args[6]] : undefined
+    const queryKey = JSON.stringify([args.slice(0, 10), selectedAnalysis])
+    await checkPipeline(process)
+    if (!current()) return
+    const status = await ragApi.getStatusOfRAG(process)
+    if (!current()) return
+    const supported = status.data.active === true && status.data.supportsExactDocumentScope === true
+    ragColor.value = supported ? 'green' : ragColorInactive
+    if (!supported) {
+      $q.dialog({ title: t('ragInitNotSupportedTitle'), message: t('rag.exactScopeUnsupported') })
+      return
+    }
+    const references = new Map<string, DocumentReference>()
+    let page = 1
+    let totalPages = 1
+    do {
+      args[10] = page
+      const response = await documentApi.getDocuments(...args)
+      if (!current()) return
+      response.data.content.forEach((document) => {
+        const reference = requireDocumentReference(document)
+        references.set(documentReferenceKey(reference), { ...reference })
+      })
+      totalPages = response.data.totalPages
+      ++page
+    } while (page <= totalPages)
+    if (!current()) return
+    const documentReferences = [...references.values()]
+    const cacheKey = JSON.stringify([queryKey, [...references.keys()].sort()])
+    if (ragCacheKey !== cacheKey) {
       ragResult.value = undefined
       ragQuestion.value = undefined
     }
-  })
-  ragDialog = dialog
-  dialog.onDismiss(() => {
-    if (ragDialog === dialog) ragDialog = undefined
-  })
+    ragCacheKey = cacheKey
+    ragDialog?.hide()
+    const dialog = $q.dialog({
+      component: RAGQuestionDialog,
+      componentProps: {
+        process, documentReferences, dataSource, selectedIndex, selectedAnalysis,
+        previousResult: ragResult.value, previousQuestion: ragQuestion.value,
+        selectedConcepts: frozenSelection, conceptColors: frozenColors, concepts: frozenConcepts,
+      },
+    }).onOk((payload) => {
+      if (ragDialog !== dialog || !current() || ragCacheKey !== cacheKey) return
+      ragResult.value = payload?.answer
+      ragQuestion.value = payload?.question
+    })
+    ragDialog = dialog
+    dialog.onDismiss(() => {
+      if (ragDialog === dialog) ragDialog = undefined
+    })
+  } catch (error) {
+    if (current()) renderError(error instanceof Error ? error : new Error(t('rag.sourceUnavailable')))
+  } finally {
+    ragOpening = false
+  }
 }
 
 async function uploadFiles() {

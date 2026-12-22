@@ -742,6 +742,15 @@
   "useRag": "AI",
   "question": "Question",
   "questioning": "Questioning",
+  "rag": {
+    "capturedScope": "Questions use the {count} matching documents captured when this dialog opened, insofar as they are available in the selected analysis. Later filter changes do not change this scope.",
+    "exactScopeUnsupported": "Restricted questioning is unavailable: the selected analysis must be active and support exact document scope.",
+    "noSources": "No usable source passages were found within this captured scope.",
+    "incompatibleResponse": "The RAG response is incompatible with the captured document scope and cannot be displayed.",
+    "sourceUnavailable": "This source is unavailable for exact document navigation.",
+    "passage": "Retrieved passage",
+    "source": "Source"
+  },
   "ragInitNotSupportedTitle": "Not Supported!",
   "ragInitNotSupported": "The RAG component is either not activated, or not available for this specific data source. Please ask your administrator to activate it.",
   "selectImportExport": "Please select whether you would like to import {thing} into this repository or export all the {thing} it contains. You can then use the exported file to import your {thing} into another system.",
