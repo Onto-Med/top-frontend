@@ -488,6 +488,91 @@ const pipelineConfigMap = ref<Map<string, Map<string, string>>>(
 
 const ragColorInactive = '#C91400'
 const ragColor = ref<string>(ragColorInactive)
+// A lightweight status GET should not hold the icon or a click open indefinitely.
+const ragStatusTimeoutMs = 10000
+let ragStatusLive = false
+let ragStatusVersion = 0
+let ragStatusTimer: number | undefined
+let ragStatusRequest: { version: number; promise: Promise<boolean | undefined>; cancel: () => void } | undefined
+
+function clearRagStatusTimer() {
+  window.clearTimeout(ragStatusTimer)
+  ragStatusTimer = undefined
+}
+
+function resetRagStatus() {
+  ++ragStatusVersion
+  ragStatusRequest?.cancel()
+  clearRagStatusTimer()
+  ragColor.value = ragColorInactive
+  void refreshRagStatus().catch(() => undefined)
+}
+
+function stopRagStatusRefresh() {
+  ragStatusLive = false
+  ++ragStatusVersion
+  ragStatusRequest?.cancel()
+  clearRagStatusTimer()
+}
+
+async function refreshRagStatus(): Promise<boolean | undefined> {
+  const process = selectedProcessId.value
+  const version = ragStatusVersion
+  const current = () => ragStatusLive && version === ragStatusVersion
+  if (!ragStatusLive || !props.withRag || !process || !ragApi) return undefined
+  if (ragStatusRequest) {
+    if (ragStatusRequest.version === version) return ragStatusRequest.promise
+    // Cancellation settles locally even if the transport ignores abort.
+    ragStatusRequest.cancel()
+    await ragStatusRequest.promise.catch(() => undefined)
+    if (!current()) return undefined
+    return refreshRagStatus()
+  }
+  clearRagStatusTimer()
+  const controller = new AbortController()
+  let deadline: number | undefined
+  let cancel!: () => void
+  const stopped = new Promise<undefined>((resolve, reject) => {
+    cancel = () => {
+      window.clearTimeout(deadline)
+      controller.abort()
+      resolve(undefined)
+    }
+    deadline = window.setTimeout(() => {
+      reject(new Error('RAG status check timed out.'))
+      controller.abort()
+    }, ragStatusTimeoutMs)
+  })
+  const transport = Promise.resolve().then(() => {
+    if (!current() || controller.signal.aborted) return undefined
+    return ragApi.getStatusOfRAG(process, { signal: controller.signal, timeout: ragStatusTimeoutMs })
+  })
+  const promise = Promise.race([transport, stopped])
+    .then((response) => {
+      if (!current() || !response) return undefined
+      const supported = response.data.active === true && response.data.supportsExactDocumentScope === true
+      ragColor.value = supported ? 'green' : ragColorInactive
+      return supported
+    })
+    .catch((error: unknown) => {
+      if (!current()) return undefined
+      ragColor.value = ragColorInactive
+      throw error
+    })
+    .finally(() => {
+      window.clearTimeout(deadline)
+      if (ragStatusRequest?.promise === promise) ragStatusRequest = undefined
+      if (!current()) return
+      // Completion-driven polling, including after errors, avoids overlapping requests.
+      ragStatusTimer = window.setTimeout(() => {
+        ragStatusTimer = undefined
+        void refreshRagStatus().catch(() => undefined)
+      }, 10000)
+    })
+  ragStatusRequest = { version, promise, cancel }
+  return promise
+}
+
 const ragResult = ref<RAGAnswer>()
 const ragQuestion = ref<string>()
 const effectiveDocumentName = ref<string>()
@@ -509,7 +594,12 @@ watch([() => props.dataSource, () => props.selectedIndex, () => props.selectedAn
   conceptMode, mostImportantNodes, effectiveDocumentName], invalidateRagScope,
 { deep: true, flush: 'sync' })
 
+watch([() => props.dataSource, () => props.selectedIndex, () => props.selectedAnalysis,
+  () => props.query, () => props.withRag], resetRagStatus, { deep: true, flush: 'sync' })
+
 onMounted(() => {
+  ragStatusLive = true
+  resetRagStatus()
   void entityStore.loadUser().then(loadContent)
 })
 
@@ -524,6 +614,7 @@ let detailsDialog: ReturnType<typeof $q.dialog> | undefined
 let ragDialog: ReturnType<typeof $q.dialog> | undefined
 let pipelineDialog: ReturnType<typeof $q.dialog> | undefined
 onBeforeUnmount(() => {
+  stopRagStatusRefresh()
   invalidateRagScope()
   ++selectionVersion
   ++conceptRequest
@@ -545,7 +636,6 @@ async function loadContent() {
   ragDialog = undefined
   ragResult.value = undefined
   ragQuestion.value = undefined
-  ragColor.value = ragColorInactive
   ++conceptRequest
   conceptsLoading.value = false
   graphLoadError.value = ''
@@ -844,10 +934,8 @@ async function poseQuestionToRag() {
     const queryKey = JSON.stringify([args.slice(0, 10), selectedAnalysis])
     await checkPipeline(process)
     if (!current()) return
-    const status = await ragApi.getStatusOfRAG(process)
-    if (!current()) return
-    const supported = status.data.active === true && status.data.supportsExactDocumentScope === true
-    ragColor.value = supported ? 'green' : ragColorInactive
+    const supported = await refreshRagStatus()
+    if (!current() || supported === undefined) return
     if (!supported) {
       $q.dialog({ title: t('ragInitNotSupportedTitle'), message: t('rag.exactScopeUnsupported') })
       return
